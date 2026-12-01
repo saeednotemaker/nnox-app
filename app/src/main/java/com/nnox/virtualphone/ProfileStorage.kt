@@ -41,7 +41,50 @@ class ProfileStorage(private val context: Context) {
         }.getOrNull()
     }
 
+    fun isSessionIdentityLocked(profileId: String): Boolean {
+        val visibleJson = File(File(devicePhoneRoot, profileId), "profile.json")
+        if (!visibleJson.exists()) return false
+        return runCatching {
+            val obj = JSONObject(visibleJson.readText(Charsets.UTF_8))
+            obj.optBoolean("identityLocked", false)
+        }.getOrDefault(false)
+    }
+
+    fun lockSessionIdentityOnFirstLaunch(profile: VirtualPhoneProfile): VirtualPhoneProfile {
+        val visibleDir = File(devicePhoneRoot, profile.profileId).apply { mkdirs() }
+        val visibleJson = File(visibleDir, "profile.json")
+        if (visibleJson.exists()) {
+            val existingObj = runCatching { JSONObject(visibleJson.readText(Charsets.UTF_8)) }.getOrNull()
+            if (existingObj != null && existingObj.optBoolean("identityLocked", false)) {
+                val lockedProfile = VirtualPhoneProfile.fromJson(existingObj)
+                lockedProfile.installedPackages.clear()
+                lockedProfile.installedPackages.addAll(profile.installedPackages)
+                saveProfileInternal(lockedProfile, lockIdentity = true)
+                return lockedProfile
+            }
+        }
+        saveProfileInternal(profile, lockIdentity = true)
+        return profile
+    }
+
     fun saveProfile(profile: VirtualPhoneProfile) {
+        val alreadyLocked = isSessionIdentityLocked(profile.profileId)
+        if (alreadyLocked) {
+            val existingObj = runCatching {
+                JSONObject(File(File(devicePhoneRoot, profile.profileId), "profile.json").readText(Charsets.UTF_8))
+            }.getOrNull()
+            if (existingObj != null) {
+                val frozen = VirtualPhoneProfile.fromJson(existingObj)
+                frozen.installedPackages.clear()
+                frozen.installedPackages.addAll(profile.installedPackages)
+                saveProfileInternal(frozen, lockIdentity = true)
+                return
+            }
+        }
+        saveProfileInternal(profile, lockIdentity = alreadyLocked)
+    }
+
+    private fun saveProfileInternal(profile: VirtualPhoneProfile, lockIdentity: Boolean) {
         val internalDir = File(internalSandboxRoot, profile.profileId).apply { mkdirs() }
         File(internalDir, "app_webview").mkdirs()
         File(internalDir, "app_textures").mkdirs()
@@ -56,6 +99,7 @@ class ProfileStorage(private val context: Context) {
         File(visibleDir, "ClonedApks").mkdirs()
 
         val jsonObj = profile.toJson()
+        jsonObj.put("identityLocked", lockIdentity)
         jsonObj.put("internalSandboxPath", internalDir.absolutePath)
         jsonObj.put("devicePhoneWorkspacePath", visibleDir.absolutePath)
 

@@ -1,0 +1,142 @@
+package com.nnox.virtualphone
+
+import android.content.Context
+import android.os.Build
+import android.os.Environment
+import android.util.Log
+import java.io.BufferedReader
+import java.io.File
+import java.io.InputStreamReader
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+object NnoxCrashLogger {
+
+    private const val TAG = "NnoxCrashLogger"
+    private const val LOG_FILE_NAME = "nnox_full_capture.log"
+    private const val MAX_BUFFER_CHARS = 500_000
+
+    private val lock = Any()
+    private var appContext: Context? = null
+    private var previousHandler: Thread.UncaughtExceptionHandler? = null
+    private var installed = false
+
+    fun install(context: Context) {
+        synchronized(lock) {
+            appContext = context.applicationContext
+            if (installed) return
+            installed = true
+
+            ensureLogFile()
+            recordEvent("INFO", "NnoxCrashLogger installed | SDK=${Build.VERSION.SDK_INT} | ABI=${Build.SUPPORTED_ABIS.joinToString()}")
+
+            previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+            Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+                try {
+                    val trace = Log.getStackTraceString(throwable)
+                    recordEvent("FATAL_CRASH", "Thread=${thread.name} (id=${thread.id})\n$trace")
+                } catch (_: Throwable) {
+                }
+                previousHandler?.uncaughtException(thread, throwable)
+            }
+        }
+    }
+
+    private fun ensureLogFile(): File {
+        val ctx = appContext ?: throw IllegalStateException("Context not initialized")
+        val dir = File(ctx.filesDir, "nnox_logs").apply { mkdirs() }
+        return File(dir, LOG_FILE_NAME).apply {
+            if (!exists()) createNewFile()
+        }
+    }
+
+    fun recordEvent(level: String, message: String) {
+        synchronized(lock) {
+            runCatching {
+                val ts = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
+                val entry = "[$ts] [$level] $message\n----------------------------------------\n"
+                when (level) {
+                    "FATAL_CRASH", "ERROR" -> Log.e(TAG, message)
+                    "WARN" -> Log.w(TAG, message)
+                    else -> Log.d(TAG, message)
+                }
+
+                val file = ensureLogFile()
+                val existing = if (file.exists()) file.readText(Charsets.UTF_8) else ""
+                val combined = if (existing.length + entry.length > MAX_BUFFER_CHARS) {
+                    existing.takeLast(MAX_BUFFER_CHARS - entry.length) + entry
+                } else {
+                    existing + entry
+                }
+                file.writeText(combined, Charsets.UTF_8)
+            }
+        }
+    }
+
+    fun captureProcessLogcat(): String {
+        return runCatching {
+            val pid = android.os.Process.myPid()
+            val proc = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "--pid=$pid", "-v", "threadtime"))
+            val reader = BufferedReader(InputStreamReader(proc.inputStream))
+            val sb = StringBuilder()
+            var line: String?
+            var count = 0
+            while (reader.readLine().also { line = it } != null && count < 1500) {
+                sb.append(line).append('\n')
+                count++
+            }
+            reader.close()
+            proc.waitFor()
+            if (sb.isEmpty()) "No process logcat lines captured for pid=$pid" else sb.toString()
+        }.getOrElse { err ->
+            "logcat capture error: ${err.javaClass.simpleName}: ${err.message}"
+        }
+    }
+
+    fun getFullLogText(): String {
+        synchronized(lock) {
+            val stored = runCatching { ensureLogFile().readText(Charsets.UTF_8) }.getOrDefault("")
+            val liveLogcat = captureProcessLogcat()
+            return buildString {
+                appendLine("=== NNOX FULL DIAGNOSTIC & CRASH LOG ===")
+                appendLine("Generated: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())}")
+                appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE}) | Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
+                appendLine("ABIs: ${Build.SUPPORTED_ABIS.joinToString()}")
+                appendLine()
+                appendLine("--- RECORDED EVENTS & CRASHES ---")
+                appendLine(stored.ifEmpty { "[Empty]" })
+                appendLine()
+                appendLine("--- LIVE PROCESS LOGCAT (CURRENT PID) ---")
+                appendLine(liveLogcat)
+            }
+        }
+    }
+
+    fun clearLogs() {
+        synchronized(lock) {
+            runCatching {
+                val file = ensureLogFile()
+                file.writeText("", Charsets.UTF_8)
+                recordEvent("INFO", "Logs cleared by user")
+            }
+        }
+    }
+
+    fun exportToDownload(context: Context): Result<File> {
+        return runCatching {
+            val content = getFullLogText()
+            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val publicDownload = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            val targetDir = if (publicDownload != null && (publicDownload.exists() || publicDownload.mkdirs())) {
+                publicDownload
+            } else {
+                context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
+            }
+            targetDir.mkdirs()
+            val outFile = File(targetDir, "Nnox_Crash_Log_$stamp.txt")
+            outFile.writeText(content, Charsets.UTF_8)
+            outFile
+        }
+    }
+}
