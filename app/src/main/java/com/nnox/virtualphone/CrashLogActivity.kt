@@ -43,14 +43,14 @@ class CrashLogActivity : AppCompatActivity() {
                     .onSuccess { file ->
                         Toast.makeText(
                             this@CrashLogActivity,
-                            "Exported: ${file.name}",
+                            "Saved to Download: ${file.name}",
                             Toast.LENGTH_LONG
                         ).show()
                     }
                     .onFailure { err ->
                         Toast.makeText(
                             this@CrashLogActivity,
-                            "Export failed: ${err.message}",
+                            "Export error: ${err.message}",
                             Toast.LENGTH_LONG
                         ).show()
                     }

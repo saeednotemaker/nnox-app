@@ -6,24 +6,20 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
-import android.graphics.Color
-import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
 import android.widget.ImageButton
-import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.FileProvider
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import top.niunaijun.blackbox.BlackBoxCore
-import java.io.File
 
 class SessionDetailActivity : AppCompatActivity() {
 
@@ -32,6 +28,7 @@ class SessionDetailActivity : AppCompatActivity() {
     private lateinit var tvHeaderTitle: TextView
     private lateinit var tvProfileSpecs: TextView
     private lateinit var recyclerApps: RecyclerView
+    private lateinit var btnRandomizeAll: ImageButton
     private lateinit var appAdapter: SessionAppAdapter
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -46,17 +43,17 @@ class SessionDetailActivity : AppCompatActivity() {
         }
 
         val loaded = storage.getProfile(pid) ?: run {
+            NnoxCrashLogger.recordEvent("WARN", "Profile not found for pid=$pid")
             finish()
             return
         }
-        profile = storage.lockSessionIdentityOnFirstLaunch(loaded)
-        NnoxCrashLogger.recordEvent("INFO", "Opened SessionDetailActivity for session #${profile?.profileId}")
+        profile = loaded
+        NnoxCrashLogger.recordEvent("INFO", "Entered SessionDetailActivity for #$pid")
 
         tvHeaderTitle = findViewById(R.id.tvSessionHeaderTitle)
         tvProfileSpecs = findViewById(R.id.tvProfileSpecs)
         recyclerApps = findViewById(R.id.recyclerSessionApps)
-
-        injectLogButtons()
+        btnRandomizeAll = findViewById(R.id.btnRandomizeAll)
 
         findViewById<ImageButton>(R.id.btnBack).setOnClickListener { finish() }
 
@@ -64,10 +61,10 @@ class SessionDetailActivity : AppCompatActivity() {
             showAddAppPicker()
         }
 
-        findViewById<ImageButton>(R.id.btnRandomizeAll).setOnClickListener {
+        btnRandomizeAll.setOnClickListener {
             val p = profile ?: return@setOnClickListener
-            if (storage.isSessionIdentityLocked(p.profileId)) {
-                Toast.makeText(this, "Session identity is locked", Toast.LENGTH_SHORT).show()
+            if (storage.isSessionOpenedOnce(p.profileId)) {
+                btnRandomizeAll.visibility = View.GONE
                 return@setOnClickListener
             }
             p.androidId = PresetCatalog.randomHex(16)
@@ -79,7 +76,7 @@ class SessionDetailActivity : AppCompatActivity() {
             p.fakeGoogleEmail = PresetCatalog.randomFakeEmail(p.profileId)
             storage.saveProfile(p)
             bindProfileInfo()
-            Toast.makeText(this, "Initial IDs set", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Session IDs randomized", Toast.LENGTH_SHORT).show()
         }
 
         tvHeaderTitle.setOnClickListener {
@@ -91,86 +88,37 @@ class SessionDetailActivity : AppCompatActivity() {
 
         recyclerApps.layoutManager = LinearLayoutManager(this)
         bindProfileInfo()
+        updateRandomButtonVisibility()
+
+        Handler(Looper.getMainLooper()).postDelayed({
+            storage.markSessionOpenedOnce(pid)
+            updateRandomButtonVisibility()
+        }, 700L)
     }
 
-    private fun injectLogButtons() {
-        val parent = tvProfileSpecs.parent as? ViewGroup ?: return
-        val bar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = 12
-                bottomMargin = 12
-            }
-        }
-
-        val btnOpenLogs = Button(this).apply {
-            text = "Logs"
-            setBackgroundColor(Color.parseColor("#1F6FEB"))
-            setTextColor(Color.WHITE)
-            setOnClickListener {
-                startActivity(Intent(this@SessionDetailActivity, CrashLogActivity::class.java))
-            }
-        }
-
-        val btnExportLogs = Button(this).apply {
-            text = "Export .txt"
-            setBackgroundColor(Color.parseColor("#238636"))
-            setTextColor(Color.WHITE)
-            setOnClickListener {
-                NnoxCrashLogger.exportToDownload(this@SessionDetailActivity)
-                    .onSuccess { file ->
-                        Toast.makeText(
-                            this@SessionDetailActivity,
-                            "Saved: ${file.name}",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-                    .onFailure { err ->
-                        Toast.makeText(
-                            this@SessionDetailActivity,
-                            "Export error: ${err.message}",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-            }
-        }
-
-        bar.addView(btnOpenLogs, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-            marginEnd = 8
-        })
-        bar.addView(btnExportLogs, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-
-        val idx = parent.indexOfChild(tvProfileSpecs)
-        if (idx >= 0) {
-            parent.addView(bar, idx + 1)
-        } else {
-            parent.addView(bar)
-        }
+    override fun onResume() {
+        super.onResume()
+        val p = profile ?: return
+        storage.markSessionOpenedOnce(p.profileId)
+        updateRandomButtonVisibility()
     }
 
-    private fun formatSizeMb(bytes: Long): String {
-        val mb = bytes / (1024.0 * 1024.0)
-        return String.format(java.util.Locale.US, "%.2f MB", mb)
+    private fun updateRandomButtonVisibility() {
+        val p = profile ?: return
+        btnRandomizeAll.visibility = if (storage.isSessionOpenedOnce(p.profileId)) View.GONE else View.VISIBLE
     }
 
     private fun bindProfileInfo() {
         val p = profile ?: return
-        val clonesBytes = storage.getSessionTotalCloneSizeBytes(p.profileId)
-        val lockedText = if (storage.isSessionIdentityLocked(p.profileId)) "LOCKED" else "INITIAL"
         tvHeaderTitle.text = "#${p.profileId} • ${p.profileName}"
 
         val specs = buildString {
-            appendLine("• Session Identity State: $lockedText")
             appendLine("• World Clock: ${p.getWorldClockText()}")
             appendLine("• Region / Carrier: ${p.regionTitle} | ${p.carrierName} (${p.mccMnc})")
             appendLine("• Device: ${p.template.brand} ${p.template.model} (${p.template.socModel})")
             appendLine("• OS / SDK: Android ${p.template.androidVersion} (SDK ${p.template.sdk})")
             appendLine("• Fingerprint: ${p.template.fingerprint}")
-            appendLine("• Cloned APK Data Size: ${formatSizeMb(clonesBytes)} (${p.installedPackages.size} apps)")
-            appendLine("• Android ID (${p.androidIdBehavior.label}): ${p.androidId.ifEmpty { "[BLOCKED]" }}")
+            appendLine("• Android ID (${p.androidIdBehavior.label}): ${p.androidId}")
             appendLine("• Advertising ID: ${p.advertisingId}")
             appendLine("• GSF ID: ${p.gsfId}")
             appendLine("• Fake Google Account: ${p.fakeGoogleEmail}")
@@ -183,16 +131,11 @@ class SessionDetailActivity : AppCompatActivity() {
         appAdapter = SessionAppAdapter(
             packages = p.installedPackages,
             pm = packageManager,
-            onLaunchApp = { pkg ->
-                launchTargetApp(pkg)
-            },
+            onLaunchApp = { pkg -> launchTargetApp(pkg) },
             onRemoveApp = { pkg ->
                 p.installedPackages.remove(pkg)
-                storage.removeAppCloneStorage(p.profileId, pkg)
                 storage.saveProfile(p)
                 bindProfileInfo()
-                NnoxCrashLogger.recordEvent("INFO", "Removed clone $pkg from session #${p.profileId}")
-                Toast.makeText(this, "Removed $pkg", Toast.LENGTH_SHORT).show()
             }
         )
         recyclerApps.adapter = appAdapter
@@ -203,16 +146,10 @@ class SessionDetailActivity : AppCompatActivity() {
         val pm = packageManager
         val installed = pm.getInstalledApplications(PackageManager.GET_META_DATA)
             .filter { pm.getLaunchIntentForPackage(it.packageName) != null && it.packageName != packageName }
-            .sortedWith(
-                compareByDescending<ApplicationInfo> {
-                    it.packageName.contains("telegram", ignoreCase = true) ||
-                        it.packageName.contains("nekogram", ignoreCase = true) ||
-                        it.packageName.contains("ayugram", ignoreCase = true)
-                }.thenBy { pm.getApplicationLabel(it).toString().lowercase() }
-            )
+            .sortedBy { pm.getApplicationLabel(it).toString().lowercase() }
 
         if (installed.isEmpty()) {
-            Toast.makeText(this, "No launchable apps found", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "No apps found", Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -228,7 +165,7 @@ class SessionDetailActivity : AppCompatActivity() {
                 if (!p.installedPackages.contains(chosenPkg)) {
                     installIntoSession(chosenPkg)
                 } else {
-                    Toast.makeText(this, "Already in session", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Already added", Toast.LENGTH_SHORT).show()
                 }
             }
             .setNegativeButton("Close", null)
@@ -245,107 +182,37 @@ class SessionDetailActivity : AppCompatActivity() {
     private fun installIntoSession(pkg: String) {
         val p = profile ?: return
         val userId = sessionUserId()
-        Toast.makeText(this, "Cloning $pkg...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Adding $pkg...", Toast.LENGTH_SHORT).show()
         Thread {
-            var ok = false
-            var errMsg = ""
-            try {
-                val storageCloned = storage.createRealAppCloneStorage(p.profileId, pkg)
-                NnoxCrashLogger.recordEvent("INFO", "createRealAppCloneStorage($pkg, session=${p.profileId}) = $storageCloned")
-                val res: Any? = runCatching {
-                    BlackBoxCore.get().installPackageAsUser(pkg, userId)
-                }.onFailure { t ->
-                    NnoxCrashLogger.recordEvent("ERROR", "BlackBox installPackageAsUser threw for $pkg (user=$userId)\n${android.util.Log.getStackTraceString(t)}")
-                }.getOrNull()
-
-                val engineOk = if (res == null) {
-                    false
-                } else {
-                    val successField = runCatching { res.javaClass.getField("success").getBoolean(res) }.getOrNull()
-                    val isSuccessMethod = runCatching { res.javaClass.getMethod("isSuccess").invoke(res) as? Boolean }.getOrNull()
-                    val msgField = runCatching { res.javaClass.getField("msg").get(res)?.toString() }.getOrNull()
-                    val resultBool = successField ?: isSuccessMethod ?: true
-                    if (!resultBool) {
-                        errMsg = msgField ?: res.toString()
-                    }
-                    resultBool
-                }
-
-                ok = storageCloned || engineOk
-                if (!ok && errMsg.isEmpty()) {
-                    errMsg = "Clone/install failed"
-                }
-            } catch (e: Throwable) {
-                NnoxCrashLogger.recordEvent("ERROR", "installIntoSession failed for $pkg user=$userId\n${android.util.Log.getStackTraceString(e)}")
-                errMsg = e.message ?: e.javaClass.simpleName
-                ok = false
+            runCatching {
+                BlackBoxCore.get().installPackageAsUser(pkg, userId)
+            }.onFailure { t ->
+                NnoxCrashLogger.recordEvent("ERROR", "installPackageAsUser failed for $pkg (user=$userId)\n${android.util.Log.getStackTraceString(t)}")
             }
             runOnUiThread {
-                if (ok) {
-                    if (!p.installedPackages.contains(pkg)) p.installedPackages.add(pkg)
+                if (!p.installedPackages.contains(pkg)) {
+                    p.installedPackages.add(pkg)
                     storage.saveProfile(p)
                     bindProfileInfo()
-                    Toast.makeText(this, "Cloned $pkg", Toast.LENGTH_SHORT).show()
-                } else {
-                    NnoxCrashLogger.recordEvent("WARN", "install rejected for $pkg: $errMsg")
-                    Toast.makeText(this, "Failed: $errMsg", Toast.LENGTH_LONG).show()
                 }
+                Toast.makeText(this, "Added $pkg to session #${p.profileId}", Toast.LENGTH_SHORT).show()
             }
         }.start()
-    }
-
-    private fun promptInstallClonedApk(p: VirtualPhoneProfile, pkg: String) {
-        val apkFile: File? = storage.getCloneApkFile(p.profileId, pkg)
-        if (apkFile == null || !apkFile.exists()) {
-            Toast.makeText(this, "APK not found for $pkg", Toast.LENGTH_LONG).show()
-            return
-        }
-
-        runCatching {
-            val uri: Uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apkFile)
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            startActivity(intent)
-        }.onFailure { err ->
-            NnoxCrashLogger.recordEvent("ERROR", "Failed launching package installer for ${apkFile.absolutePath}\n${android.util.Log.getStackTraceString(err)}")
-            Toast.makeText(this, "Installer error: ${err.message}", Toast.LENGTH_LONG).show()
-        }
     }
 
     private fun launchTargetApp(pkg: String) {
         val p = profile ?: return
         val userId = sessionUserId()
-        runCatching {
-            if (!storage.isSessionIdentityLocked(p.profileId)) {
-                p.refreshDynamicIdentifiersOnLaunch()
-            }
-            storage.saveProfile(p)
-            bindProfileInfo()
-        }
-
-        NnoxCrashLogger.recordEvent("INFO", "Launching target app $pkg in session #${p.profileId} (user=$userId)")
+        NnoxCrashLogger.recordEvent("INFO", "Launch requested for $pkg in session #${p.profileId} (user=$userId)")
         Toast.makeText(this, "Launching $pkg (user=$userId)...", Toast.LENGTH_SHORT).show()
-        val launchedInBox = runCatching {
-            BlackBoxCore.get().launchApk(pkg, userId)
-            true
-        }.getOrElse { e ->
-            NnoxCrashLogger.recordEvent("ERROR", "BlackBox launchApk failed for $pkg user=$userId\n${android.util.Log.getStackTraceString(e)}")
-            false
-        }
-
-        if (!launchedInBox) {
-            AlertDialog.Builder(this)
-                .setTitle("Container launch failed")
-                .setMessage("Container launch failed for $pkg. Install cloned APK via system installer?")
-                .setPositiveButton("Install Clone APK") { _, _ ->
-                    promptInstallClonedApk(p, pkg)
-                }
-                .setNegativeButton("Cancel", null)
-                .show()
-        }
+        Handler(Looper.getMainLooper()).postDelayed({
+            runCatching {
+                BlackBoxCore.get().launchApk(pkg, userId)
+            }.onFailure { e ->
+                NnoxCrashLogger.recordEvent("ERROR", "launchApk failed for $pkg (user=$userId)\n${android.util.Log.getStackTraceString(e)}")
+                Toast.makeText(this@SessionDetailActivity, "Launch error: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }, 400L)
     }
 
     class SessionAppAdapter(
@@ -374,7 +241,7 @@ class SessionDetailActivity : AppCompatActivity() {
             }.getOrDefault(pkg)
 
             holder.tvAppName.text = label
-            holder.tvAppPkg.text = "$pkg  •  Tap to launch or install clone APK"
+            holder.tvAppPkg.text = "$pkg  •  Tap to launch in container"
             holder.itemView.setOnClickListener { onLaunchApp(pkg) }
             holder.btnRemove.setOnClickListener { onRemoveApp(pkg) }
         }

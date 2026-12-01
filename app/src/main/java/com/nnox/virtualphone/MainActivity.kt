@@ -1,12 +1,15 @@
 package com.nnox.virtualphone
 
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.AdapterView
 import android.widget.ArrayAdapter
+import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.ImageButton
@@ -19,202 +22,161 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.floatingactionbutton.FloatingActionButton
-import java.util.UUID
-import kotlin.random.Random
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var storage: ProfileStorage
     private lateinit var recyclerView: RecyclerView
-    private lateinit var tvStoragePath: TextView
-    private lateinit var tvEmpty: TextView
+    private lateinit var tvWorkspacePath: TextView
     private val profiles = mutableListOf<VirtualPhoneProfile>()
     private lateinit var adapter: ProfileAdapter
+    private var isNavigating = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        NnoxCrashLogger.install(this)
         setContentView(R.layout.activity_main)
 
         storage = ProfileStorage(this)
+        tvWorkspacePath = findViewById(R.id.tvWorkspacePath)
         recyclerView = findViewById(R.id.recyclerProfiles)
-        tvStoragePath = findViewById(R.id.tvStoragePath)
-        tvEmpty = findViewById(R.id.tvEmptyState)
 
-        tvStoragePath.text = "Workspace: ${storage.getDisplayDevicePhonePath()}"
+        injectTopLogButton()
+        tvWorkspacePath.text = "Workspace: ${storage.getDisplayDevicePhonePath()}"
 
         adapter = ProfileAdapter(
             items = profiles,
-            onOpen = { profile ->
-                profile.refreshDynamicIdentifiersOnLaunch()
-                storage.saveProfile(profile)
-                val intent = Intent(this, SessionDetailActivity::class.java)
-                intent.putExtra("profile_id", profile.profileId)
-                startActivity(intent)
-            },
-            onDelete = { profile ->
-                AlertDialog.Builder(this)
-                    .setTitle("حذف سشن موبایل")
-                    .setMessage("پروفایل #${profile.profileId} (${profile.profileName}) و تمام دیتای ایزوله آن حذف شود؟")
-                    .setPositiveButton("حذف کامل") { _, _ ->
-                        storage.deleteProfile(profile.profileId)
-                        reloadProfiles()
-                        Toast.makeText(this, "پروفایل حذف شد", Toast.LENGTH_SHORT).show()
-                    }
-                    .setNegativeButton("لغو", null)
-                    .show()
-            }
+            onOpen = { profile -> openSessionWithGraceDelay(profile) },
+            onDelete = { profile -> confirmDelete(profile) }
         )
-
         recyclerView.layoutManager = LinearLayoutManager(this)
         recyclerView.adapter = adapter
 
-        findViewById<FloatingActionButton>(R.id.fabCreatePhone).setOnClickListener {
+        findViewById<FloatingActionButton>(R.id.fabAddProfile).setOnClickListener {
             showCreateProfileDialog()
         }
+
+        reloadProfiles()
     }
 
     override fun onResume() {
         super.onResume()
+        isNavigating = false
         reloadProfiles()
+    }
+
+    private fun injectTopLogButton() {
+        val parent = tvWorkspacePath.parent as? ViewGroup ?: return
+        val hasBtn = (0 until parent.childCount).any {
+            parent.getChildAt(it).tag == "nnox_top_log_btn"
+        }
+        if (hasBtn) return
+
+        val btnLogs = Button(this).apply {
+            tag = "nnox_top_log_btn"
+            text = "Logs & Export"
+            setBackgroundColor(Color.parseColor("#1F6FEB"))
+            setTextColor(Color.WHITE)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = 10
+            }
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, CrashLogActivity::class.java))
+            }
+        }
+
+        val idx = parent.indexOfChild(tvWorkspacePath)
+        if (idx >= 0) {
+            parent.addView(btnLogs, idx + 1)
+        } else {
+            parent.addView(btnLogs, 0)
+        }
+    }
+
+    private fun openSessionWithGraceDelay(profile: VirtualPhoneProfile) {
+        if (isNavigating) return
+        isNavigating = true
+        NnoxCrashLogger.recordEvent("INFO", "Opening session #${profile.profileId} with 650ms grace buffer")
+        Toast.makeText(this, "Opening #${profile.profileId}...", Toast.LENGTH_SHORT).show()
+
+        Handler(Looper.getMainLooper()).postDelayed({
+            runCatching {
+                val intent = Intent(this@MainActivity, SessionDetailActivity::class.java)
+                intent.putExtra("profile_id", profile.profileId)
+                startActivity(intent)
+            }.onFailure { err ->
+                isNavigating = false
+                NnoxCrashLogger.recordEvent("ERROR", "Failed starting SessionDetailActivity for #${profile.profileId}: ${err.message}")
+                Toast.makeText(this@MainActivity, "Error opening session: ${err.message}", Toast.LENGTH_LONG).show()
+            }
+        }, 650L)
     }
 
     private fun reloadProfiles() {
         profiles.clear()
         profiles.addAll(storage.getAllProfiles())
         adapter.notifyDataSetChanged()
-        tvEmpty.visibility = if (profiles.isEmpty()) View.VISIBLE else View.GONE
+    }
+
+    private fun confirmDelete(profile: VirtualPhoneProfile) {
+        AlertDialog.Builder(this)
+            .setTitle("Delete #${profile.profileId}?")
+            .setMessage("Remove profile #${profile.profileId} (${profile.profileName}) and its session files?")
+            .setPositiveButton("Delete") { _, _ ->
+                storage.deleteProfile(profile.profileId)
+                reloadProfiles()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun showCreateProfileDialog() {
         val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_create_profile, null)
-
         val etName = dialogView.findViewById<EditText>(R.id.etProfileName)
-        val spinnerDevice = dialogView.findViewById<Spinner>(R.id.spinnerDevice)
-        val spinnerRegion = dialogView.findViewById<Spinner>(R.id.spinnerRegion)
-        val layoutCustomRegion = dialogView.findViewById<LinearLayout>(R.id.layoutCustomRegion)
-        val etCustomCountry = dialogView.findViewById<EditText>(R.id.etCustomCountry)
-        val etCustomLocale = dialogView.findViewById<EditText>(R.id.etCustomLocale)
-        val etCustomTimezone = dialogView.findViewById<EditText>(R.id.etCustomTimezone)
-        val etCustomCarrier = dialogView.findViewById<EditText>(R.id.etCustomCarrier)
-        val etCustomMccMnc = dialogView.findViewById<EditText>(R.id.etCustomMccMnc)
-
-        val spinnerIdBehavior = dialogView.findViewById<Spinner>(R.id.spinnerIdBehavior)
-        val etCustomAndroidId = dialogView.findViewById<EditText>(R.id.etCustomAndroidId)
-
+        val spDevice = dialogView.findViewById<Spinner>(R.id.spDeviceTemplate)
+        val spRegion = dialogView.findViewById<Spinner>(R.id.spRegionPreset)
+        val spAndroidIdBehavior = dialogView.findViewById<Spinner>(R.id.spAndroidIdBehavior)
         val cbBlockLocation = dialogView.findViewById<CheckBox>(R.id.cbBlockLocation)
         val cbBreakGms = dialogView.findViewById<CheckBox>(R.id.cbBreakGms)
         val cbIsolateAccounts = dialogView.findViewById<CheckBox>(R.id.cbIsolateAccounts)
-        val cbIsolateAppStores = dialogView.findViewById<CheckBox>(R.id.cbIsolateAppStores)
+        val cbIsolateStores = dialogView.findViewById<CheckBox>(R.id.cbIsolateAppStores)
         val cbIsolateKeystore = dialogView.findViewById<CheckBox>(R.id.cbIsolateKeystore)
 
-        // Device Templates (with Random option at top)
-        val deviceOptions = listOf("Random Device (تصادفی)") + PresetCatalog.deviceTemplates.map { it.label }
-        spinnerDevice.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, deviceOptions)
+        val deviceLabels = PresetCatalog.deviceTemplates.map { "${it.brand} ${it.model} (Android ${it.androidVersion})" }
+        spDevice.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, deviceLabels)
 
-        // Regions (South Korea first + others + Custom Region)
-        val regionOptions = PresetCatalog.regionPresets.map { it.title } + listOf("Custom Region (تنظیم دستی)")
-        spinnerRegion.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, regionOptions)
+        val regionLabels = PresetCatalog.regionPresets.map { "${it.title} • ${it.carrierName}" }
+        spRegion.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, regionLabels)
 
-        spinnerRegion.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                val isCustom = position == regionOptions.size - 1
-                layoutCustomRegion.visibility = if (isCustom) View.VISIBLE else View.GONE
-            }
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
-        }
-
-        // ID Behaviors
-        val behaviors = IdBehavior.values().toList()
-        spinnerIdBehavior.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, behaviors.map { it.label })
-        spinnerIdBehavior.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                etCustomAndroidId.visibility = if (behaviors[position] == IdBehavior.CUSTOM) View.VISIBLE else View.GONE
-            }
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
-        }
+        val behaviorLabels = AndroidIdBehavior.entries.map { it.label }
+        spAndroidIdBehavior.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, behaviorLabels)
 
         AlertDialog.Builder(this)
-            .setTitle("ساخت موبایل مجازی جدید (Nnox)")
+            .setTitle("New Virtual Mobile Session")
             .setView(dialogView)
-            .setPositiveButton("ساخت سشن") { _, _ ->
-                val pid = Random.nextInt(100, 9999).toString()
-                val chosenTemplate = if (spinnerDevice.selectedItemPosition == 0) {
-                    PresetCatalog.deviceTemplates.random()
-                } else {
-                    PresetCatalog.deviceTemplates[spinnerDevice.selectedItemPosition - 1]
-                }
-
-                val name = etName.text.toString().trim().ifEmpty {
-                    "${chosenTemplate.brand} ${chosenTemplate.model}"
-                }
-
-                val isCustomRegion = spinnerRegion.selectedItemPosition == regionOptions.size - 1
-                val regionTitle: String
-                val countryCode: String
-                val locale: String
-                val timezone: String
-                val carrierName: String
-                val mccMnc: String
-
-                if (isCustomRegion) {
-                    countryCode = etCustomCountry.text.toString().trim().uppercase().ifEmpty { "KR" }
-                    regionTitle = "Custom ($countryCode)"
-                    locale = etCustomLocale.text.toString().trim().ifEmpty { "ko-KR" }
-                    timezone = etCustomTimezone.text.toString().trim().ifEmpty { "Asia/Seoul" }
-                    carrierName = etCustomCarrier.text.toString().trim().ifEmpty { "SKTelecom" }
-                    mccMnc = etCustomMccMnc.text.toString().trim().ifEmpty { "45005" }
-                } else {
-                    val preset = PresetCatalog.regionPresets[spinnerRegion.selectedItemPosition]
-                    val randomCarrier = preset.carriers.random()
-                    regionTitle = preset.title
-                    countryCode = preset.countryCode
-                    locale = preset.locale
-                    timezone = preset.timezone
-                    carrierName = randomCarrier.name
-                    mccMnc = randomCarrier.mccMnc
-                }
-
-                val selectedBehavior = behaviors[spinnerIdBehavior.selectedItemPosition]
-                val initialAndroidId = when (selectedBehavior) {
-                    IdBehavior.CUSTOM -> etCustomAndroidId.text.toString().trim().ifEmpty { PresetCatalog.randomHex(16) }
-                    IdBehavior.EMPTY -> ""
-                    else -> PresetCatalog.randomHex(16)
-                }
-
-                val profile = VirtualPhoneProfile(
-                    profileId = pid,
-                    profileName = name,
-                    template = chosenTemplate,
-                    regionTitle = regionTitle,
-                    countryCode = countryCode,
-                    locale = locale,
-                    timezone = timezone,
-                    carrierName = carrierName,
-                    mccMnc = mccMnc,
-                    androidIdBehavior = selectedBehavior,
-                    androidId = initialAndroidId,
-                    advertisingIdBehavior = IdBehavior.RANDOM_PER_LAUNCH,
-                    advertisingId = UUID.randomUUID().toString(),
-                    gsfId = PresetCatalog.randomHex(16),
-                    firebaseFid = UUID.randomUUID().toString(),
-                    drmId = PresetCatalog.randomHex(32),
-                    hardwareSerial = PresetCatalog.randomSerial(),
-                    bootId = UUID.randomUUID().toString(),
-                    fakeGoogleEmail = PresetCatalog.randomFakeEmail(pid),
-                    wifiSsid = PresetCatalog.randomWifiSsid(countryCode),
-                    wifiMac = PresetCatalog.randomMac(),
+            .setPositiveButton("Create") { _, _ ->
+                val tpl = PresetCatalog.deviceTemplates[spDevice.selectedItemPosition]
+                val reg = PresetCatalog.regionPresets[spRegion.selectedItemPosition]
+                val beh = AndroidIdBehavior.entries[spAndroidIdBehavior.selectedItemPosition]
+                val created = PresetCatalog.createProfile(
+                    customName = etName.text?.toString(),
+                    template = tpl,
+                    region = reg,
+                    behavior = beh,
                     blockLocation = cbBlockLocation.isChecked,
                     breakPlayServices = cbBreakGms.isChecked,
                     isolateAccounts = cbIsolateAccounts.isChecked,
-                    isolateAppStores = cbIsolateAppStores.isChecked,
+                    isolateAppStores = cbIsolateStores.isChecked,
                     isolateKeystoreSoftware = cbIsolateKeystore.isChecked
                 )
-
-                storage.saveProfile(profile)
+                storage.saveProfile(created)
                 reloadProfiles()
-                Toast.makeText(this, "موبایل مجازی #$pid ساخته شد", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Created session #${created.profileId}", Toast.LENGTH_SHORT).show()
             }
-            .setNegativeButton("انصراف", null)
+            .setNegativeButton("Cancel", null)
             .show()
     }
 
@@ -225,9 +187,9 @@ class MainActivity : AppCompatActivity() {
     ) : RecyclerView.Adapter<ProfileAdapter.VH>() {
 
         class VH(v: View) : RecyclerView.ViewHolder(v) {
-            val tvTitle: TextView = v.findViewById(R.id.tvItemTitle)
-            val tvSubtitle: TextView = v.findViewById(R.id.tvItemSubtitle)
-            val tvMeta: TextView = v.findViewById(R.id.tvItemMeta)
+            val tvTitle: TextView = v.findViewById(R.id.tvProfileTitle)
+            val tvSubtitle: TextView = v.findViewById(R.id.tvProfileSubtitle)
+            val tvMeta: TextView = v.findViewById(R.id.tvProfileMeta)
             val btnDelete: ImageButton = v.findViewById(R.id.btnDeleteProfile)
         }
 

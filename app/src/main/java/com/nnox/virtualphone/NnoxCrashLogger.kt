@@ -15,7 +15,7 @@ object NnoxCrashLogger {
 
     private const val TAG = "NnoxCrashLogger"
     private const val LOG_FILE_NAME = "nnox_full_capture.log"
-    private const val MAX_BUFFER_CHARS = 500_000
+    private const val MAX_BUFFER_CHARS = 600_000
 
     private val lock = Any()
     private var appContext: Context? = null
@@ -29,7 +29,7 @@ object NnoxCrashLogger {
             installed = true
 
             ensureLogFile()
-            recordEvent("INFO", "NnoxCrashLogger installed | SDK=${Build.VERSION.SDK_INT} | ABI=${Build.SUPPORTED_ABIS.joinToString()}")
+            recordEvent("INFO", "Logger ready | SDK=${Build.VERSION.SDK_INT} | ABIs=${Build.SUPPORTED_ABIS.joinToString()}")
 
             previousHandler = Thread.getDefaultUncaughtExceptionHandler()
             Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
@@ -88,7 +88,7 @@ object NnoxCrashLogger {
             }
             reader.close()
             proc.waitFor()
-            if (sb.isEmpty()) "No process logcat lines captured for pid=$pid" else sb.toString()
+            if (sb.isEmpty()) "No logcat lines captured for pid=$pid" else sb.toString()
         }.getOrElse { err ->
             "logcat capture error: ${err.javaClass.simpleName}: ${err.message}"
         }
