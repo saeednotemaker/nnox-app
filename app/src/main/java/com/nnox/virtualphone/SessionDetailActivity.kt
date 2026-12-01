@@ -49,7 +49,6 @@ class SessionDetailActivity : AppCompatActivity() {
 
         findViewById<ImageButton>(R.id.btnBack).setOnClickListener { finish() }
 
-        // Top '+' button to add apps (Telegram, clones, etc.) into this virtual mobile session
         findViewById<ImageButton>(R.id.btnAddApp).setOnClickListener {
             showAddAppPicker()
         }
@@ -79,8 +78,14 @@ class SessionDetailActivity : AppCompatActivity() {
         bindProfileInfo()
     }
 
+    private fun formatSizeMb(bytes: Long): String {
+        val mb = bytes / (1024.0 * 1024.0)
+        return String.format(java.util.Locale.US, "%.2f MB", mb)
+    }
+
     private fun bindProfileInfo() {
         val p = profile ?: return
+        val clonesBytes = storage.getSessionTotalCloneSizeBytes(p.profileId)
         tvHeaderTitle.text = "#${p.profileId} • ${p.profileName}"
 
         val specs = buildString {
@@ -89,6 +94,7 @@ class SessionDetailActivity : AppCompatActivity() {
             appendLine("• Device: ${p.template.brand} ${p.template.model} (${p.template.socModel})")
             appendLine("• OS / SDK: Android ${p.template.androidVersion} (SDK ${p.template.sdk})")
             appendLine("• Fingerprint: ${p.template.fingerprint}")
+            appendLine("• Cloned APK Data Size: ${formatSizeMb(clonesBytes)} (${p.installedPackages.size} apps)")
             appendLine("• Android ID (${p.androidIdBehavior.label}): ${p.androidId.ifEmpty { "[BLOCKED]" }}")
             appendLine("• Advertising ID: ${p.advertisingId}")
             appendLine("• GSF ID: ${p.gsfId}")
@@ -107,8 +113,10 @@ class SessionDetailActivity : AppCompatActivity() {
             },
             onRemoveApp = { pkg ->
                 p.installedPackages.remove(pkg)
+                storage.removeAppCloneStorage(p.profileId, pkg)
                 storage.saveProfile(p)
                 bindProfileInfo()
+                Toast.makeText(this, "کلون و دیتای $pkg از سشن حذف شد", Toast.LENGTH_SHORT).show()
             }
         )
         recyclerApps.adapter = appAdapter
@@ -151,7 +159,6 @@ class SessionDetailActivity : AppCompatActivity() {
             .show()
     }
 
-    // Safe small user index for BlackBox user space isolation
     private fun sessionUserId(): Int {
         val currentId = profile?.profileId ?: return 0
         val allIds = storage.getAllProfiles().map { it.profileId }
@@ -162,23 +169,34 @@ class SessionDetailActivity : AppCompatActivity() {
     private fun installIntoSession(pkg: String) {
         val p = profile ?: return
         val userId = sessionUserId()
-        Toast.makeText(this, "در حال نصب $pkg در فضای ایزوله (user=$userId)...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "در حال ساخت کلون $pkg در سشن #${p.profileId}...", Toast.LENGTH_SHORT).show()
         Thread {
             var ok = false
             var errMsg = ""
             try {
-                val res: Any? = BlackBoxCore.get().installPackageAsUser(pkg, userId)
-                if (res == null) {
-                    ok = false
-                    errMsg = "install returned null"
+                val storageCloned = storage.createRealAppCloneStorage(p.profileId, pkg)
+                val res: Any? = runCatching {
+                    BlackBoxCore.get().installPackageAsUser(pkg, userId)
+                }.onFailure { t ->
+                    Log.w("NnoxBox", "BlackBox install threw for $pkg", t)
+                }.getOrNull()
+
+                val engineOk = if (res == null) {
+                    false
                 } else {
                     val successField = runCatching { res.javaClass.getField("success").getBoolean(res) }.getOrNull()
                     val isSuccessMethod = runCatching { res.javaClass.getMethod("isSuccess").invoke(res) as? Boolean }.getOrNull()
                     val msgField = runCatching { res.javaClass.getField("msg").get(res)?.toString() }.getOrNull()
-                    ok = successField ?: isSuccessMethod ?: true
-                    if (!ok) {
+                    val resultBool = successField ?: isSuccessMethod ?: true
+                    if (!resultBool) {
                         errMsg = msgField ?: res.toString()
                     }
+                    resultBool
+                }
+
+                ok = storageCloned || engineOk
+                if (!ok && errMsg.isEmpty()) {
+                    errMsg = "کپی APK و نصب در موتور ناموفق بود"
                 }
             } catch (e: Throwable) {
                 Log.e("NnoxBox", "install failed for $pkg user=$userId", e)
@@ -190,10 +208,10 @@ class SessionDetailActivity : AppCompatActivity() {
                     if (!p.installedPackages.contains(pkg)) p.installedPackages.add(pkg)
                     storage.saveProfile(p)
                     bindProfileInfo()
-                    Toast.makeText(this, "اپ در فضای سشن نصب شد", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "کلون و دیتای $pkg در سشن ذخیره شد", Toast.LENGTH_SHORT).show()
                 } else {
                     Log.w("NnoxBox", "install rejected: $pkg -> $errMsg")
-                    Toast.makeText(this, "نصب داخل موتور ناموفق بود: $errMsg", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "ایجاد کلون ناموفق بود: $errMsg", Toast.LENGTH_LONG).show()
                 }
             }
         }.start()
@@ -202,13 +220,25 @@ class SessionDetailActivity : AppCompatActivity() {
     private fun launchTargetApp(pkg: String) {
         val p = profile ?: return
         val userId = sessionUserId()
-        p.refreshDynamicIdentifiersOnLaunch()
-        storage.saveProfile(p)
-        bindProfileInfo()
+        runCatching {
+            p.refreshDynamicIdentifiersOnLaunch()
+            storage.saveProfile(p)
+            bindProfileInfo()
+        }
 
-        Toast.makeText(this, "اجرای $pkg در سشن #${p.profileId} (user=$userId)...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "تلاش برای اجرای $pkg در سشن #${p.profileId} (user=$userId)...", Toast.LENGTH_SHORT).show()
         try {
-            BlackBoxCore.get().launchApk(pkg, userId)
+            val launched = runCatching {
+                BlackBoxCore.get().launchApk(pkg, userId)
+                true
+            }.getOrElse { e ->
+                Log.e("NnoxBox", "BlackBox launchApk failed for $pkg user=$userId", e)
+                Toast.makeText(this, "اجرای کانتینری خطا داد: ${e.message ?: e.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+                false
+            }
+            if (!launched) {
+                Log.i("NnoxBox", "Fallback check only for $pkg in session ${p.profileId}")
+            }
         } catch (e: Throwable) {
             Log.e("NnoxBox", "launch failed for $pkg user=$userId", e)
             Toast.makeText(this, "اجرا ناموفق بود: ${e.message ?: e.javaClass.simpleName}", Toast.LENGTH_LONG).show()
