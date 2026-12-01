@@ -32,6 +32,10 @@ class SessionDetailActivity : AppCompatActivity() {
     private lateinit var btnRandomizeAll: ImageButton
     private lateinit var appAdapter: SessionAppAdapter
 
+    private val pickApk = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) installFromUri(uri) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         runCatching { NnoxCrashLogger.install(this) }
@@ -163,10 +167,63 @@ class SessionDetailActivity : AppCompatActivity() {
             .setTitle("Add clean app to #${p.profileId}")
             .setItems(labels) { _, which ->
                 val chosenPkg = installed[which].packageName
-                installCleanIntoSession(chosenPkg)
+                installCleanIntoSession(chosenPkg, null, backupFirst = true)
+            }
+            .setPositiveButton("From file") { _, _ ->
+                pickApk.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream"))
+            }
+            .setNeutralButton("From backup") { _, _ -> showBackupPicker() }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showBackupPicker() {
+        val backups = AppBackup(this).list()
+        if (backups.isEmpty()) {
+            Toast.makeText(this, "No backups yet", Toast.LENGTH_SHORT).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Choose backup")
+            .setItems(backups.map { it.name }.toTypedArray()) { _, which ->
+                val f = backups[which]
+                val pkg = AppBackup(this).packageOf(f)
+                if (pkg == null) {
+                    Toast.makeText(this, "Invalid APK", Toast.LENGTH_LONG).show()
+                } else {
+                    installCleanIntoSession(pkg, f, backupFirst = false)
+                }
             }
             .setNegativeButton("Close", null)
             .show()
+    }
+
+    private fun installFromUri(uri: android.net.Uri) {
+        Toast.makeText(this, "Reading file...", Toast.LENGTH_SHORT).show()
+        Thread {
+            try {
+                val dir = AppBackup(this).backupDir
+                val tmp = java.io.File(dir, "import_${System.currentTimeMillis()}.apk")
+                contentResolver.openInputStream(uri)?.use { i ->
+                    tmp.outputStream().use { o -> i.copyTo(o) }
+                } ?: throw IllegalStateException("Cannot open file")
+                val pkg = AppBackup(this).packageOf(tmp)
+                if (pkg == null) {
+                    tmp.delete()
+                    runOnUiThread {
+                        Toast.makeText(this, "Invalid APK (split/XAPK not supported)", Toast.LENGTH_LONG).show()
+                    }
+                    return@Thread
+                }
+                val named = java.io.File(dir, "${pkg}_import.apk")
+                named.delete()
+                tmp.renameTo(named)
+                runOnUiThread { installCleanIntoSession(pkg, named, backupFirst = false) }
+            } catch (e: Throwable) {
+                NnoxCrashLogger.recordEvent("ERROR", "installFromUri failed\n${android.util.Log.getStackTraceString(e)}")
+                runOnUiThread { Toast.makeText(this, "Error: ${e.message}", Toast.LENGTH_LONG).show() }
+            }
+        }.start()
     }
 
     private fun sessionUserId(): Int {
@@ -176,7 +233,7 @@ class SessionDetailActivity : AppCompatActivity() {
         return if (idx >= 0) idx else 0
     }
 
-    private fun installCleanIntoSession(pkg: String) {
+    private fun installCleanIntoSession(pkg: String, apk: java.io.File?, backupFirst: Boolean) {
         val p = profile ?: return
         val userId = sessionUserId()
         Toast.makeText(this, "Wiping old data & installing clean $pkg...", Toast.LENGTH_SHORT).show()
@@ -186,13 +243,18 @@ class SessionDetailActivity : AppCompatActivity() {
             var ok = false
             var errMsg = ""
             try {
+                if (backupFirst) {
+                    val b = AppBackup(this).backup(pkg)
+                    NnoxCrashLogger.recordEvent("INFO", "Backup of $pkg -> ${b.file?.name ?: "FAILED: ${b.error}"} (splits=${b.hasSplits})")
+                }
                 runCatching { BlackBoxCore.get().uninstallPackageAsUser(pkg, userId) }
                 storage.wipeUserSandboxData(userId, pkg)
-                val apkCopied = storage.prepareFreshCleanCloneStorage(p.profileId, pkg)
+                val apkCopied = if (apk == null) storage.prepareFreshCleanCloneStorage(p.profileId, pkg) else false
                 NnoxCrashLogger.recordEvent("INFO", "prepareFreshCleanCloneStorage($pkg, user=$userId) = $apkCopied")
 
                 val res: Any? = runCatching {
-                    BlackBoxCore.get().installPackageAsUser(pkg, userId)
+                    if (apk != null) BlackBoxCore.get().installPackageAsUser(apk, userId)
+                    else BlackBoxCore.get().installPackageAsUser(pkg, userId)
                 }.onFailure { t ->
                     NnoxCrashLogger.recordEvent("ERROR", "BlackBox installPackageAsUser error for $pkg (user=$userId)\n${android.util.Log.getStackTraceString(t)}")
                 }.getOrNull()
