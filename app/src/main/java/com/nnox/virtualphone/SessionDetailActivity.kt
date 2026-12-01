@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -48,7 +49,6 @@ class SessionDetailActivity : AppCompatActivity() {
 
         findViewById<ImageButton>(R.id.btnBack).setOnClickListener { finish() }
 
-        // Top '+' button to add apps (Telegram, clones, etc.) into this virtual mobile session
         findViewById<ImageButton>(R.id.btnAddApp).setOnClickListener {
             showAddAppPicker()
         }
@@ -150,19 +150,38 @@ class SessionDetailActivity : AppCompatActivity() {
             .show()
     }
 
-    // Each session uses its own BlackBox userId, so its apps have separate, empty data
-    private fun sessionUserId(): Int = profile?.profileId?.toIntOrNull() ?: 0
+    // Safe small user index for BlackBox user space isolation
+    private fun sessionUserId(): Int {
+        val currentId = profile?.profileId ?: return 0
+        val allIds = storage.getAllProfiles().map { it.profileId }
+        val idx = allIds.indexOf(currentId)
+        return if (idx >= 0) idx else 0
+    }
 
     private fun installIntoSession(pkg: String) {
         val p = profile ?: return
         val userId = sessionUserId()
-        Toast.makeText(this, "در حال نصب $pkg داخل سشن #${p.profileId} ...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "در حال نصب $pkg در فضای ایزوله (user=$userId)...", Toast.LENGTH_SHORT).show()
         Thread {
-            var ok = true
+            var ok = false
+            var errMsg = ""
             try {
-                BlackBoxCore.get().installPackageAsUser(pkg, userId)
+                val res = BlackBoxCore.get().installPackageAsUser(pkg, userId)
+                ok = when (res) {
+                    is Boolean -> res
+                    null -> false
+                    else -> {
+                        val successField = runCatching { res.javaClass.getField("success").getBoolean(res) }.getOrNull()
+                        val isSuccessMethod = runCatching { res.javaClass.getMethod("isSuccess").invoke(res) as? Boolean }.getOrNull()
+                        successField ?: isSuccessMethod ?: true
+                    }
+                }
+                if (!ok) {
+                    errMsg = res?.toString() ?: "install returned false/null"
+                }
             } catch (e: Throwable) {
-                android.util.Log.e("Nnox", "install failed", e)
+                Log.e("NnoxBox", "install failed for $pkg user=$userId", e)
+                errMsg = e.message ?: e.javaClass.simpleName
                 ok = false
             }
             runOnUiThread {
@@ -170,9 +189,10 @@ class SessionDetailActivity : AppCompatActivity() {
                     if (!p.installedPackages.contains(pkg)) p.installedPackages.add(pkg)
                     storage.saveProfile(p)
                     bindProfileInfo()
-                    Toast.makeText(this, "اپ داخل سشن خام نصب شد", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "اپ در فضای سشن نصب شد", Toast.LENGTH_SHORT).show()
                 } else {
-                    Toast.makeText(this, "نصب داخل موتور ناموفق بود", Toast.LENGTH_LONG).show()
+                    Log.w("NnoxBox", "install rejected: $pkg -> $errMsg")
+                    Toast.makeText(this, "نصب داخل موتور ناموفق بود: $errMsg", Toast.LENGTH_LONG).show()
                 }
             }
         }.start()
@@ -180,16 +200,17 @@ class SessionDetailActivity : AppCompatActivity() {
 
     private fun launchTargetApp(pkg: String) {
         val p = profile ?: return
+        val userId = sessionUserId()
         p.refreshDynamicIdentifiersOnLaunch()
         storage.saveProfile(p)
         bindProfileInfo()
 
-        Toast.makeText(this, "اجرای $pkg داخل سشن #${p.profileId} ...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "اجرای $pkg در سشن #${p.profileId} (user=$userId)...", Toast.LENGTH_SHORT).show()
         try {
-            BlackBoxCore.get().launchApk(pkg, sessionUserId())
+            BlackBoxCore.get().launchApk(pkg, userId)
         } catch (e: Throwable) {
-            android.util.Log.e("Nnox", "launch failed", e)
-            Toast.makeText(this, "اجرا ناموفق بود", Toast.LENGTH_LONG).show()
+            Log.e("NnoxBox", "launch failed for $pkg user=$userId", e)
+            Toast.makeText(this, "اجرا ناموفق بود: ${e.message ?: e.javaClass.simpleName}", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -219,7 +240,7 @@ class SessionDetailActivity : AppCompatActivity() {
             }.getOrDefault(pkg)
 
             holder.tvAppName.text = label
-            holder.tvAppPkg.text = "$pkg  •  Tap to launch GUI"
+            holder.tvAppPkg.text = "$pkg  •  Tap to launch in container"
             holder.itemView.setOnClickListener { onLaunchApp(pkg) }
             holder.btnRemove.setOnClickListener { onRemoveApp(pkg) }
         }
