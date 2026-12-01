@@ -1,5 +1,8 @@
 package com.nnox.virtualphone
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
@@ -35,21 +38,30 @@ class CrashLogActivity : AppCompatActivity() {
         }
 
         val btnExport = Button(this).apply {
-            text = "Export .txt"
+            text = "Export"
             setBackgroundColor(Color.parseColor("#238636"))
             setTextColor(Color.WHITE)
             setOnClickListener {
-                runCatching {
-                    NnoxCrashLogger.exportToDownload(this@CrashLogActivity)
-                        .onSuccess { file ->
-                            Toast.makeText(this@CrashLogActivity, "Saved: ${file.name}", Toast.LENGTH_LONG).show()
-                        }
-                        .onFailure { err ->
-                            Toast.makeText(this@CrashLogActivity, "Export error: ${err.message}", Toast.LENGTH_LONG).show()
-                        }
-                }.onFailure { err ->
-                    Toast.makeText(this@CrashLogActivity, "Error: ${err.message}", Toast.LENGTH_LONG).show()
-                }
+                NnoxCrashLogger.exportToDownload(this@CrashLogActivity)
+                    .onSuccess { path ->
+                        Toast.makeText(this@CrashLogActivity, "Saved: $path", Toast.LENGTH_LONG).show()
+                    }
+                    .onFailure { err ->
+                        Toast.makeText(this@CrashLogActivity, "Export error: ${err.message}", Toast.LENGTH_LONG).show()
+                    }
+            }
+        }
+
+        val btnCopyAll = Button(this).apply {
+            text = "Copy All"
+            setBackgroundColor(Color.parseColor("#6E40C9"))
+            setTextColor(Color.WHITE)
+            setOnClickListener {
+                val fullText = runCatching { NnoxCrashLogger.getFullLogText() }
+                    .getOrElse { tvLogContent.text?.toString().orEmpty() }
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("NnoxLogs", fullText))
+                Toast.makeText(this@CrashLogActivity, "Copied full log to clipboard", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -73,11 +85,15 @@ class CrashLogActivity : AppCompatActivity() {
             }
         }
 
-        topBar.addView(btnExport, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-            marginEnd = 8
+        val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginEnd = 6
+        }
+        topBar.addView(btnExport, lp)
+        topBar.addView(btnCopyAll, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginEnd = 6
         })
         topBar.addView(btnRefresh, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-            marginEnd = 8
+            marginEnd = 6
         })
         topBar.addView(btnClear, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
@@ -85,6 +101,9 @@ class CrashLogActivity : AppCompatActivity() {
             setTextColor(Color.parseColor("#E6EDF3"))
             textSize = 11f
             typeface = android.graphics.Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            isFocusable = true
+            isFocusableInTouchMode = true
             setPadding(8, 16, 8, 24)
         }
 
@@ -107,6 +126,6 @@ class CrashLogActivity : AppCompatActivity() {
     private fun refreshLogs() {
         val text = runCatching { NnoxCrashLogger.getUiPreviewLogText() }
             .getOrElse { err -> "Failed to read logs: ${err.message}" }
-        tvLogContent.text = text
+        tvLogContent.setText(text, TextView.BufferType.SPANNABLE)
     }
 }

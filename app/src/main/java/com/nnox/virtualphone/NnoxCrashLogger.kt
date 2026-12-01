@@ -1,8 +1,10 @@
 package com.nnox.virtualphone
 
+import android.content.ContentValues
 import android.content.Context
 import android.os.Build
 import android.os.Environment
+import android.provider.MediaStore
 import android.util.Log
 import java.io.BufferedReader
 import java.io.File
@@ -31,7 +33,7 @@ object NnoxCrashLogger {
 
             runCatching {
                 ensureLogFile()
-                recordEvent("INFO", "NnoxCrashLogger installed | SDK=${Build.VERSION.SDK_INT} ert{} ABIs=${Build.SUPPORTED_ABIS.joinToString()}")
+                recordEvent("INFO", "NnoxCrashLogger installed | SDK=${Build.VERSION.SDK_INT} | ABIs=${Build.SUPPORTED_ABIS.joinToString()}")
             }
 
             val prev = Thread.getDefaultUncaughtExceptionHandler()
@@ -59,7 +61,7 @@ object NnoxCrashLogger {
         synchronized(lock) {
             runCatching {
                 val ts = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
-                val entry = "[$ts] [$level]$message\n----------------------------------------\n"
+                val entry = "[$ts] [$level] $message\n----------------------------------------\n"
                 when (level) {
                     "FATAL_CRASH", "ERROR" -> Log.e(TAG, message)
                     "WARN" -> Log.w(TAG, message)
@@ -94,7 +96,7 @@ object NnoxCrashLogger {
             proc.waitFor()
             if (sb.isEmpty()) "No logcat lines captured for pid=$pid" else sb.toString()
         }.getOrElse { err ->
-            "logcat capture error: ${err.javaClass.simpleName}:${err.message}"
+            "logcat capture error: ${err.javaClass.simpleName}: ${err.message}"
         }
     }
 
@@ -105,7 +107,7 @@ object NnoxCrashLogger {
             return buildString {
                 appendLine("=== NNOX FULL DIAGNOSTIC & CRASH LOG ===")
                 appendLine("Generated: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())}")
-                appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE}) | Android ${Build.VERSION.RELEASE} (SDK${Build.VERSION.SDK_INT})")
+                appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE}) | Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
                 appendLine("ABIs: ${Build.SUPPORTED_ABIS.joinToString()}")
                 appendLine()
                 appendLine("--- RECORDED EVENTS & CRASHES ---")
@@ -120,7 +122,7 @@ object NnoxCrashLogger {
     fun getUiPreviewLogText(): String {
         val full = getFullLogText()
         return if (full.length > MAX_UI_CHARS) {
-            "[Showing last $MAX_UI_CHARS chars. Use Export .txt for complete log]\n\n" + full.takeLast(MAX_UI_CHARS)
+            "[Showing last $MAX_UI_CHARS chars. Use Export .txt or Copy All for full log]\n\n" + full.takeLast(MAX_UI_CHARS)
         } else {
             full
         }
@@ -136,20 +138,46 @@ object NnoxCrashLogger {
         }
     }
 
-    fun exportToDownload(context: Context): Result<File> {
+    fun exportToDownload(context: Context): Result<String> {
         return runCatching {
             val content = getFullLogText()
             val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-            val publicDownload = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            val targetDir = if (publicDownload != null && (publicDownload.exists() || publicDownload.mkdirs())) {
-                publicDownload
-            } else {
-                context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
+            val fileName = "Nnox_Crash_Log_$stamp.txt"
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                    put(MediaStore.Downloads.MIME_TYPE, "text/plain")
+                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                    put(MediaStore.Downloads.IS_PENDING, 1)
+                }
+                val resolver = context.contentResolver
+                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                if (uri != null) {
+                    resolver.openOutputStream(uri)?.use { out ->
+                        out.write(content.toByteArray(Charsets.UTF_8))
+                    }
+                    values.clear()
+                    values.put(MediaStore.Downloads.IS_PENDING, 0)
+                    resolver.update(uri, values, null, null)
+                    return@runCatching "Download/$fileName"
+                }
             }
-            targetDir.mkdirs()
-            val outFile = File(targetDir, "Nnox_Crash_Log_$stamp.txt")
-            outFile.writeText(content, Charsets.UTF_8)
-            outFile
+
+            val publicDownload = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            val appFallbackDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
+            val targetFile = runCatching {
+                publicDownload?.mkdirs()
+                val f = File(publicDownload, fileName)
+                f.writeText(content, Charsets.UTF_8)
+                f.absolutePath
+            }.getOrElse {
+                appFallbackDir.mkdirs()
+                val f = File(appFallbackDir, fileName)
+                f.writeText(content, Charsets.UTF_8)
+                f.absolutePath
+            }
+            targetFile
         }
     }
 }
