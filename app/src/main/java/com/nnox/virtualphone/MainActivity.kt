@@ -27,7 +27,8 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var storage: ProfileStorage
     private lateinit var recyclerView: RecyclerView
-    private lateinit var tvWorkspacePath: TextView
+    private lateinit var tvStoragePath: TextView
+    private var tvEmptyState: TextView? = null
     private val profiles = mutableListOf<VirtualPhoneProfile>()
     private lateinit var adapter: ProfileAdapter
     private var isNavigating = false
@@ -38,11 +39,12 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         storage = ProfileStorage(this)
-        tvWorkspacePath = findViewById(R.id.tvWorkspacePath)
+        tvStoragePath = findViewById(R.id.tvStoragePath)
+        tvEmptyState = findViewById(R.id.tvEmptyState)
         recyclerView = findViewById(R.id.recyclerProfiles)
 
         injectTopLogButton()
-        tvWorkspacePath.text = "Workspace: ${storage.getDisplayDevicePhonePath()}"
+        tvStoragePath.text = "Workspace: ${storage.getDisplayDevicePhonePath()}"
 
         adapter = ProfileAdapter(
             items = profiles,
@@ -52,7 +54,7 @@ class MainActivity : AppCompatActivity() {
         recyclerView.layoutManager = LinearLayoutManager(this)
         recyclerView.adapter = adapter
 
-        findViewById<FloatingActionButton>(R.id.fabAddProfile).setOnClickListener {
+        findViewById<FloatingActionButton>(R.id.fabCreatePhone).setOnClickListener {
             showCreateProfileDialog()
         }
 
@@ -66,7 +68,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun injectTopLogButton() {
-        val parent = tvWorkspacePath.parent as? ViewGroup ?: return
+        val parent = tvStoragePath.parent as? ViewGroup ?: return
         val hasBtn = (0 until parent.childCount).any {
             parent.getChildAt(it).tag == "nnox_top_log_btn"
         }
@@ -88,7 +90,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val idx = parent.indexOfChild(tvWorkspacePath)
+        val idx = parent.indexOfChild(tvStoragePath)
         if (idx >= 0) {
             parent.addView(btnLogs, idx + 1)
         } else {
@@ -119,6 +121,7 @@ class MainActivity : AppCompatActivity() {
         profiles.clear()
         profiles.addAll(storage.getAllProfiles())
         adapter.notifyDataSetChanged()
+        tvEmptyState?.visibility = if (profiles.isEmpty()) View.VISIBLE else View.GONE
     }
 
     private fun confirmDelete(profile: VirtualPhoneProfile) {
@@ -136,9 +139,9 @@ class MainActivity : AppCompatActivity() {
     private fun showCreateProfileDialog() {
         val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_create_profile, null)
         val etName = dialogView.findViewById<EditText>(R.id.etProfileName)
-        val spDevice = dialogView.findViewById<Spinner>(R.id.spDeviceTemplate)
-        val spRegion = dialogView.findViewById<Spinner>(R.id.spRegionPreset)
-        val spAndroidIdBehavior = dialogView.findViewById<Spinner>(R.id.spAndroidIdBehavior)
+        val spDevice = dialogView.findViewById<Spinner>(R.id.spinnerDevice)
+        val spRegion = dialogView.findViewById<Spinner>(R.id.spinnerRegion)
+        val spAndroidIdBehavior = dialogView.findViewById<Spinner>(R.id.spinnerIdBehavior)
         val cbBlockLocation = dialogView.findViewById<CheckBox>(R.id.cbBlockLocation)
         val cbBreakGms = dialogView.findViewById<CheckBox>(R.id.cbBreakGms)
         val cbIsolateAccounts = dialogView.findViewById<CheckBox>(R.id.cbIsolateAccounts)
@@ -187,9 +190,9 @@ class MainActivity : AppCompatActivity() {
     ) : RecyclerView.Adapter<ProfileAdapter.VH>() {
 
         class VH(v: View) : RecyclerView.ViewHolder(v) {
-            val tvTitle: TextView = v.findViewById(R.id.tvProfileTitle)
-            val tvSubtitle: TextView = v.findViewById(R.id.tvProfileSubtitle)
-            val tvMeta: TextView = v.findViewById(R.id.tvProfileMeta)
+            val tvTitle: TextView = v.findViewById(R.id.tvItemTitle)
+            val tvSubtitle: TextView = v.findViewById(R.id.tvItemSubtitle)
+            val tvMeta: TextView = v.findViewById(R.id.tvItemMeta)
             val btnDelete: ImageButton = v.findViewById(R.id.btnDeleteProfile)
         }
 
