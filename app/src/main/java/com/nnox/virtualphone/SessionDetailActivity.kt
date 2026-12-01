@@ -49,6 +49,7 @@ class SessionDetailActivity : AppCompatActivity() {
 
         findViewById<ImageButton>(R.id.btnBack).setOnClickListener { finish() }
 
+        // Top '+' button to add apps (Telegram, clones, etc.) into this virtual mobile session
         findViewById<ImageButton>(R.id.btnAddApp).setOnClickListener {
             showAddAppPicker()
         }
@@ -166,18 +167,18 @@ class SessionDetailActivity : AppCompatActivity() {
             var ok = false
             var errMsg = ""
             try {
-                val res = BlackBoxCore.get().installPackageAsUser(pkg, userId)
-                ok = when (res) {
-                    is Boolean -> res
-                    null -> false
-                    else -> {
-                        val successField = runCatching { res.javaClass.getField("success").getBoolean(res) }.getOrNull()
-                        val isSuccessMethod = runCatching { res.javaClass.getMethod("isSuccess").invoke(res) as? Boolean }.getOrNull()
-                        successField ?: isSuccessMethod ?: true
+                val res: Any? = BlackBoxCore.get().installPackageAsUser(pkg, userId)
+                if (res == null) {
+                    ok = false
+                    errMsg = "install returned null"
+                } else {
+                    val successField = runCatching { res.javaClass.getField("success").getBoolean(res) }.getOrNull()
+                    val isSuccessMethod = runCatching { res.javaClass.getMethod("isSuccess").invoke(res) as? Boolean }.getOrNull()
+                    val msgField = runCatching { res.javaClass.getField("msg").get(res)?.toString() }.getOrNull()
+                    ok = successField ?: isSuccessMethod ?: true
+                    if (!ok) {
+                        errMsg = msgField ?: res.toString()
                     }
-                }
-                if (!ok) {
-                    errMsg = res?.toString() ?: "install returned false/null"
                 }
             } catch (e: Throwable) {
                 Log.e("NnoxBox", "install failed for $pkg user=$userId", e)
