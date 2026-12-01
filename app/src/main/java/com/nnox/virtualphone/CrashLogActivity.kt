@@ -17,7 +17,7 @@ class CrashLogActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        NnoxCrashLogger.install(this)
+        runCatching { NnoxCrashLogger.install(this) }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -39,21 +39,17 @@ class CrashLogActivity : AppCompatActivity() {
             setBackgroundColor(Color.parseColor("#238636"))
             setTextColor(Color.WHITE)
             setOnClickListener {
-                NnoxCrashLogger.exportToDownload(this@CrashLogActivity)
-                    .onSuccess { file ->
-                        Toast.makeText(
-                            this@CrashLogActivity,
-                            "Saved to Download: ${file.name}",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-                    .onFailure { err ->
-                        Toast.makeText(
-                            this@CrashLogActivity,
-                            "Export error: ${err.message}",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
+                runCatching {
+                    NnoxCrashLogger.exportToDownload(this@CrashLogActivity)
+                        .onSuccess { file ->
+                            Toast.makeText(this@CrashLogActivity, "Saved: ${file.name}", Toast.LENGTH_LONG).show()
+                        }
+                        .onFailure { err ->
+                            Toast.makeText(this@CrashLogActivity, "Export error: ${err.message}", Toast.LENGTH_LONG).show()
+                        }
+                }.onFailure { err ->
+                    Toast.makeText(this@CrashLogActivity, "Error: ${err.message}", Toast.LENGTH_LONG).show()
+                }
             }
         }
 
@@ -69,9 +65,11 @@ class CrashLogActivity : AppCompatActivity() {
             setBackgroundColor(Color.parseColor("#9E2A2B"))
             setTextColor(Color.WHITE)
             setOnClickListener {
-                NnoxCrashLogger.clearLogs()
-                refreshLogs()
-                Toast.makeText(this@CrashLogActivity, "Logs cleared", Toast.LENGTH_SHORT).show()
+                runCatching {
+                    NnoxCrashLogger.clearLogs()
+                    refreshLogs()
+                    Toast.makeText(this@CrashLogActivity, "Logs cleared", Toast.LENGTH_SHORT).show()
+                }
             }
         }
 
@@ -85,9 +83,8 @@ class CrashLogActivity : AppCompatActivity() {
 
         tvLogContent = TextView(this).apply {
             setTextColor(Color.parseColor("#E6EDF3"))
-            textSize = 11.5f
+            textSize = 11f
             typeface = android.graphics.Typeface.MONOSPACE
-            setTextIsSelectable(true)
             setPadding(8, 16, 8, 24)
         }
 
@@ -108,6 +105,8 @@ class CrashLogActivity : AppCompatActivity() {
     }
 
     private fun refreshLogs() {
-        tvLogContent.text = NnoxCrashLogger.getFullLogText()
+        val text = runCatching { NnoxCrashLogger.getUiPreviewLogText() }
+            .getOrElse { err -> "Failed to read logs: ${err.message}" }
+        tvLogContent.text = text
     }
 }

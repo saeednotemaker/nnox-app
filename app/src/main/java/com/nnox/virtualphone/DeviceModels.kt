@@ -64,6 +64,16 @@ data class VirtualPhoneProfile(
     var isolateKeystoreSoftware: Boolean,
     val installedPackages: MutableList<String> = mutableListOf()
 ) {
+    fun randomizeIdentifiers() {
+        androidId = PresetCatalog.randomHex(16)
+        advertisingId = UUID.randomUUID().toString()
+        gsfId = PresetCatalog.randomHex(16)
+        firebaseFid = UUID.randomUUID().toString()
+        bootId = UUID.randomUUID().toString()
+        wifiMac = PresetCatalog.randomMac()
+        fakeGoogleEmail = PresetCatalog.randomFakeEmail(profileId)
+    }
+
     fun getWorldClockText(): String {
         return runCatching {
             val tz = TimeZone.getTimeZone(timezoneId)
@@ -120,24 +130,25 @@ data class VirtualPhoneProfile(
     companion object {
         fun fromJson(obj: JSONObject): VirtualPhoneProfile {
             val tplId = obj.optString("templateId", "")
-            val matchedTpl = PresetCatalog.deviceTemplates.find { it.id == tplId }
-                ?: DeviceTemplate(
-                    id = tplId.ifEmpty { "custom" },
-                    brand = obj.optString("brand", "samsung"),
-                    manufacturer = obj.optString("manufacturer", "samsung"),
-                    model = obj.optString("model", "SM-S928N"),
-                    device = obj.optString("device", "e3q"),
-                    product = obj.optString("product", "e3qks"),
-                    socModel = obj.optString("socModel", "Snapdragon 8 Gen 3"),
-                    androidVersion = obj.optString("androidVersion", "14"),
-                    sdk = obj.optInt("sdk", 34),
-                    fingerprint = obj.optString("fingerprint", "samsung/e3qks/e3q:14/UP1A.231005.007/S928NKSU1AWK9:user/release-keys")
-                )
+            val defaultTpl = DeviceTemplate(
+                id = tplId.ifEmpty { "custom" },
+                brand = obj.optString("brand", "samsung"),
+                manufacturer = obj.optString("manufacturer", "samsung"),
+                model = obj.optString("model", "SM-S928N"),
+                device = obj.optString("device", "e3q"),
+                product = obj.optString("product", "e3qks"),
+                socModel = obj.optString("socModel", "Snapdragon 8 Gen 3"),
+                androidVersion = obj.optString("androidVersion", "14"),
+                sdk = obj.optInt("sdk", 34),
+                fingerprint = obj.optString("fingerprint", "samsung/e3qks/e3q:14/UP1A.231005.007/S928NKSU1AWK9:user/release-keys")
+            )
+            val matchedTpl = PresetCatalog.deviceTemplates.find { it.id == tplId } ?: defaultTpl
 
             val rawBehavior = obj.optString("androidIdBehavior", AndroidIdBehavior.FIXED.name)
-            val parsedBehavior = when (rawBehavior) {
-                AndroidIdBehavior.RANDOM.name -> AndroidIdBehavior.RANDOM
-                else -> AndroidIdBehavior.FIXED
+            val parsedBehavior = if (rawBehavior == AndroidIdBehavior.RANDOM.name) {
+                AndroidIdBehavior.RANDOM
+            } else {
+                AndroidIdBehavior.FIXED
             }
 
             val pkgs = mutableListOf<String>()
@@ -229,6 +240,18 @@ object PresetCatalog {
             androidVersion = "14",
             sdk = 34,
             fingerprint = "OnePlus/CPH2573/OP5929L1:14/UKQ1.230924.001/U.150091c_29d1:user/release-keys"
+        ),
+        DeviceTemplate(
+            id = "custom_device",
+            brand = "Custom",
+            manufacturer = "Custom",
+            model = "Custom-Device",
+            device = "custom_dev",
+            product = "custom_prod",
+            socModel = "Snapdragon 8 Gen 3",
+            androidVersion = "14",
+            sdk = 34,
+            fingerprint = "custom/custom_prod/custom_dev:14/UP1A.231005.007/001:user/release-keys"
         )
     )
 
@@ -239,7 +262,8 @@ object PresetCatalog {
         RegionCarrierPreset("jp_tokyo", "Japan - Tokyo (JP)", "Asia/Tokyo", "ja-JP", "NTT DOCOMO", "44010", "docomo_5G_3319"),
         RegionCarrierPreset("de_berlin", "Germany - Berlin (DE)", "Europe/Berlin", "de-DE", "Telekom.de", "26201", "FRITZ!Box_7590_AX"),
         RegionCarrierPreset("gb_london", "United Kingdom - London (GB)", "Europe/London", "en-GB", "EE", "23430", "BT-Hub6-91A2"),
-        RegionCarrierPreset("us_ny", "United States - New York (US)", "America/New_York", "en-US", "T-Mobile", "310260", "SpectrumSetup-5G")
+        RegionCarrierPreset("us_ny", "United States - New York (US)", "America/New_York", "en-US", "T-Mobile", "310260", "SpectrumSetup-5G"),
+        RegionCarrierPreset("custom_region", "Custom Region / Carrier", "UTC", "en-US", "CustomCarrier", "00101", "Custom_WiFi_5G")
     )
 
     fun randomNumericId(digits: Int): String {
@@ -278,6 +302,7 @@ object PresetCatalog {
         template: DeviceTemplate,
         region: RegionCarrierPreset,
         behavior: AndroidIdBehavior,
+        customAndroidId: String? = null,
         blockLocation: Boolean,
         breakPlayServices: Boolean,
         isolateAccounts: Boolean,
@@ -286,6 +311,7 @@ object PresetCatalog {
     ): VirtualPhoneProfile {
         val id = randomNumericId(4)
         val name = customName?.trim().orEmpty().ifEmpty { template.model }
+        val chosenAndroidId = customAndroidId?.trim().orEmpty().ifEmpty { randomHex(16) }
         return VirtualPhoneProfile(
             profileId = id,
             profileName = name,
@@ -299,7 +325,7 @@ object PresetCatalog {
             mccMnc = region.mccMnc,
             wifiSsid = region.wifiSsid,
             wifiMac = randomMac(),
-            androidId = randomHex(16),
+            androidId = chosenAndroidId,
             androidIdBehavior = behavior,
             advertisingId = UUID.randomUUID().toString(),
             gsfId = randomHex(16),

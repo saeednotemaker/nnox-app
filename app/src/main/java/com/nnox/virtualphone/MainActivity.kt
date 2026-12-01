@@ -5,9 +5,11 @@ import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
@@ -35,7 +37,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        NnoxCrashLogger.install(this)
+        runCatching { NnoxCrashLogger.install(this) }
         setContentView(R.layout.activity_main)
 
         storage = ProfileStorage(this)
@@ -48,7 +50,9 @@ class MainActivity : AppCompatActivity() {
 
         adapter = ProfileAdapter(
             items = profiles,
+            storage = storage,
             onOpen = { profile -> openSessionWithGraceDelay(profile) },
+            onRandomSide = { profile -> handleSideRandomClick(profile) },
             onDelete = { profile -> confirmDelete(profile) }
         )
         recyclerView.layoutManager = LinearLayoutManager(this)
@@ -86,7 +90,11 @@ class MainActivity : AppCompatActivity() {
                 bottomMargin = 10
             }
             setOnClickListener {
-                startActivity(Intent(this@MainActivity, CrashLogActivity::class.java))
+                runCatching {
+                    startActivity(Intent(this@MainActivity, CrashLogActivity::class.java))
+                }.onFailure { err ->
+                    Toast.makeText(this@MainActivity, "Log screen error: ${err.message}", Toast.LENGTH_LONG).show()
+                }
             }
         }
 
@@ -98,10 +106,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun handleSideRandomClick(profile: VirtualPhoneProfile) {
+        if (storage.isSessionOpenedOnce(profile.profileId)) {
+            AlertDialog.Builder(this)
+                .setTitle("Locked")
+                .setMessage("This session has already been opened once, so randomizing identifiers no longer works.")
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
+        profile.randomizeIdentifiers()
+        storage.saveProfile(profile)
+        reloadProfiles()
+        Toast.makeText(this, "Randomized IDs for #${profile.profileId}", Toast.LENGTH_SHORT).show()
+    }
+
     private fun openSessionWithGraceDelay(profile: VirtualPhoneProfile) {
         if (isNavigating) return
         isNavigating = true
-        NnoxCrashLogger.recordEvent("INFO", "Opening session #${profile.profileId} with 650ms grace buffer")
+        runCatching {
+            NnoxCrashLogger.recordEvent("INFO", "Opening session #${profile.profileId} with 650ms grace buffer")
+        }
         Toast.makeText(this, "Opening #${profile.profileId}...", Toast.LENGTH_SHORT).show()
 
         Handler(Looper.getMainLooper()).postDelayed({
@@ -111,7 +136,9 @@ class MainActivity : AppCompatActivity() {
                 startActivity(intent)
             }.onFailure { err ->
                 isNavigating = false
-                NnoxCrashLogger.recordEvent("ERROR", "Failed starting SessionDetailActivity for #${profile.profileId}: ${err.message}")
+                runCatching {
+                    NnoxCrashLogger.recordEvent("ERROR", "Failed starting SessionDetailActivity: ${err.message}")
+                }
                 Toast.makeText(this@MainActivity, "Error opening session: ${err.message}", Toast.LENGTH_LONG).show()
             }
         }, 650L)
@@ -141,7 +168,14 @@ class MainActivity : AppCompatActivity() {
         val etName = dialogView.findViewById<EditText>(R.id.etProfileName)
         val spDevice = dialogView.findViewById<Spinner>(R.id.spinnerDevice)
         val spRegion = dialogView.findViewById<Spinner>(R.id.spinnerRegion)
+        val layoutCustomRegion = dialogView.findViewById<View?>(R.id.layoutCustomRegion)
+        val etCustomCountry = dialogView.findViewById<EditText?>(R.id.etCustomCountry)
+        val etCustomLocale = dialogView.findViewById<EditText?>(R.id.etCustomLocale)
+        val etCustomTimezone = dialogView.findViewById<EditText?>(R.id.etCustomTimezone)
+        val etCustomCarrier = dialogView.findViewById<EditText?>(R.id.etCustomCarrier)
+        val etCustomMccMnc = dialogView.findViewById<EditText?>(R.id.etCustomMccMnc)
         val spAndroidIdBehavior = dialogView.findViewById<Spinner>(R.id.spinnerIdBehavior)
+        val etCustomAndroidId = dialogView.findViewById<EditText?>(R.id.etCustomAndroidId)
         val cbBlockLocation = dialogView.findViewById<CheckBox>(R.id.cbBlockLocation)
         val cbBreakGms = dialogView.findViewById<CheckBox>(R.id.cbBreakGms)
         val cbIsolateAccounts = dialogView.findViewById<CheckBox>(R.id.cbIsolateAccounts)
@@ -154,6 +188,15 @@ class MainActivity : AppCompatActivity() {
         val regionLabels = PresetCatalog.regionPresets.map { "${it.title} • ${it.carrierName}" }
         spRegion.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, regionLabels)
 
+        spRegion.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val selectedReg = PresetCatalog.regionPresets[position]
+                layoutCustomRegion?.visibility = if (selectedReg.id == "custom_region") View.VISIBLE else View.GONE
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
         val behaviorLabels = AndroidIdBehavior.entries.map { it.label }
         spAndroidIdBehavior.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, behaviorLabels)
 
@@ -162,13 +205,27 @@ class MainActivity : AppCompatActivity() {
             .setView(dialogView)
             .setPositiveButton("Create") { _, _ ->
                 val tpl = PresetCatalog.deviceTemplates[spDevice.selectedItemPosition]
-                val reg = PresetCatalog.regionPresets[spRegion.selectedItemPosition]
+                val baseReg = PresetCatalog.regionPresets[spRegion.selectedItemPosition]
+                val finalReg = if (baseReg.id == "custom_region") {
+                    RegionCarrierPreset(
+                        id = "custom_region",
+                        title = etCustomCountry?.text?.toString()?.trim().orEmpty().ifEmpty { baseReg.title },
+                        timezoneId = etCustomTimezone?.text?.toString()?.trim().orEmpty().ifEmpty { baseReg.timezoneId },
+                        localeTag = etCustomLocale?.text?.toString()?.trim().orEmpty().ifEmpty { baseReg.localeTag },
+                        carrierName = etCustomCarrier?.text?.toString()?.trim().orEmpty().ifEmpty { baseReg.carrierName },
+                        mccMnc = etCustomMccMnc?.text?.toString()?.trim().orEmpty().ifEmpty { baseReg.mccMnc },
+                        wifiSsid = baseReg.wifiSsid
+                    )
+                } else {
+                    baseReg
+                }
                 val beh = AndroidIdBehavior.entries[spAndroidIdBehavior.selectedItemPosition]
                 val created = PresetCatalog.createProfile(
                     customName = etName.text?.toString(),
                     template = tpl,
-                    region = reg,
+                    region = finalReg,
                     behavior = beh,
+                    customAndroidId = etCustomAndroidId?.text?.toString(),
                     blockLocation = cbBlockLocation.isChecked,
                     breakPlayServices = cbBreakGms.isChecked,
                     isolateAccounts = cbIsolateAccounts.isChecked,
@@ -185,7 +242,9 @@ class MainActivity : AppCompatActivity() {
 
     class ProfileAdapter(
         private val items: List<VirtualPhoneProfile>,
+        private val storage: ProfileStorage,
         private val onOpen: (VirtualPhoneProfile) -> Unit,
+        private val onRandomSide: (VirtualPhoneProfile) -> Unit,
         private val onDelete: (VirtualPhoneProfile) -> Unit
     ) : RecyclerView.Adapter<ProfileAdapter.VH>() {
 
@@ -194,18 +253,44 @@ class MainActivity : AppCompatActivity() {
             val tvSubtitle: TextView = v.findViewById(R.id.tvItemSubtitle)
             val tvMeta: TextView = v.findViewById(R.id.tvItemMeta)
             val btnDelete: ImageButton = v.findViewById(R.id.btnDeleteProfile)
+            val btnSideRandom: Button = Button(v.context).apply {
+                text = "Rnd"
+                textSize = 11f
+                setBackgroundColor(Color.parseColor("#2B313C"))
+                setTextColor(Color.WHITE)
+            }
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
             val v = LayoutInflater.from(parent.context).inflate(R.layout.item_profile, parent, false)
-            return VH(v)
+            val holder = VH(v)
+            val deleteParent = holder.btnDelete.parent as? ViewGroup
+            if (deleteParent != null && holder.btnSideRandom.parent == null) {
+                val idx = deleteParent.indexOfChild(holder.btnDelete)
+                val lp = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    marginEnd = 6
+                }
+                if (idx >= 0) {
+                    deleteParent.addView(holder.btnSideRandom, idx, lp)
+                } else {
+                    deleteParent.addView(holder.btnSideRandom, lp)
+                }
+            }
+            return holder
         }
 
         override fun onBindViewHolder(holder: VH, position: Int) {
             val p = items[position]
+            val opened = storage.isSessionOpenedOnce(p.profileId)
             holder.tvTitle.text = "#${p.profileId} — ${p.profileName}"
             holder.tvSubtitle.text = "${p.regionTitle} • ${p.carrierName} (${p.mccMnc})"
-            holder.tvMeta.text = "Android ${p.template.androidVersion} (SDK ${p.template.sdk}) • Apps: ${p.installedPackages.size} • ISOLATED"
+            holder.tvMeta.text = "Android ${p.template.androidVersion} (SDK ${p.template.sdk}) • Apps: ${p.installedPackages.size} • ${if (opened) "LOCKED" else "READY"}"
+            holder.btnSideRandom.alpha = if (opened) 0.45f else 1.0f
+            holder.btnSideRandom.setOnClickListener { onRandomSide(p) }
             holder.itemView.setOnClickListener { onOpen(p) }
             holder.btnDelete.setOnClickListener { onDelete(p) }
         }
