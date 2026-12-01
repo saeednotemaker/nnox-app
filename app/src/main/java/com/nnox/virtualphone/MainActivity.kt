@@ -80,7 +80,7 @@ class MainActivity : AppCompatActivity() {
 
         val btnLogs = Button(this).apply {
             tag = "nnox_top_log_btn"
-            text = "Logs & Export"
+            text = "LOGS & EXPORT"
             setBackgroundColor(Color.parseColor("#1F6FEB"))
             setTextColor(Color.WHITE)
             layoutParams = LinearLayout.LayoutParams(
@@ -93,6 +93,7 @@ class MainActivity : AppCompatActivity() {
                 runCatching {
                     startActivity(Intent(this@MainActivity, CrashLogActivity::class.java))
                 }.onFailure { err ->
+                    NnoxCrashLogger.recordEvent("ERROR", "Failed opening CrashLogActivity: ${err.message}")
                     Toast.makeText(this@MainActivity, "Log screen error: ${err.message}", Toast.LENGTH_LONG).show()
                 }
             }
@@ -118,15 +119,14 @@ class MainActivity : AppCompatActivity() {
         profile.randomizeIdentifiers()
         storage.saveProfile(profile)
         reloadProfiles()
+        NnoxCrashLogger.recordEvent("INFO", "Side RND applied to session #${profile.profileId}")
         Toast.makeText(this, "Randomized IDs for #${profile.profileId}", Toast.LENGTH_SHORT).show()
     }
 
     private fun openSessionWithGraceDelay(profile: VirtualPhoneProfile) {
         if (isNavigating) return
         isNavigating = true
-        runCatching {
-            NnoxCrashLogger.recordEvent("INFO", "Opening session #${profile.profileId} with 650ms grace buffer")
-        }
+        NnoxCrashLogger.recordEvent("INFO", "Opening session #${profile.profileId} with 650ms grace buffer")
         Toast.makeText(this, "Opening #${profile.profileId}...", Toast.LENGTH_SHORT).show()
 
         Handler(Looper.getMainLooper()).postDelayed({
@@ -136,9 +136,7 @@ class MainActivity : AppCompatActivity() {
                 startActivity(intent)
             }.onFailure { err ->
                 isNavigating = false
-                runCatching {
-                    NnoxCrashLogger.recordEvent("ERROR", "Failed starting SessionDetailActivity: ${err.message}")
-                }
+                NnoxCrashLogger.recordEvent("ERROR", "Failed starting SessionDetailActivity: ${err.message}")
                 Toast.makeText(this@MainActivity, "Error opening session: ${err.message}", Toast.LENGTH_LONG).show()
             }
         }, 650L)
@@ -254,7 +252,7 @@ class MainActivity : AppCompatActivity() {
             val tvMeta: TextView = v.findViewById(R.id.tvItemMeta)
             val btnDelete: ImageButton = v.findViewById(R.id.btnDeleteProfile)
             val btnSideRandom: Button = Button(v.context).apply {
-                text = "Rnd"
+                text = "RND"
                 textSize = 11f
                 setBackgroundColor(Color.parseColor("#2B313C"))
                 setTextColor(Color.WHITE)

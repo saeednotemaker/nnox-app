@@ -15,8 +15,8 @@ object NnoxCrashLogger {
 
     private const val TAG = "NnoxCrashLogger"
     private const val LOG_FILE_NAME = "nnox_full_capture.log"
-    private const val MAX_BUFFER_CHARS = 400_000
-    private const val MAX_UI_CHARS = 50_000
+    private const val MAX_BUFFER_CHARS = 500_000
+    private const val MAX_UI_CHARS = 60_000
 
     private val lock = Any()
     private var appContext: Context? = null
@@ -31,7 +31,7 @@ object NnoxCrashLogger {
 
             runCatching {
                 ensureLogFile()
-                recordEvent("INFO", "Logger installed | SDK=${Build.VERSION.SDK_INT}")
+                recordEvent("INFO", "NnoxCrashLogger installed | SDK=${Build.VERSION.SDK_INT} ert{} ABIs=${Build.SUPPORTED_ABIS.joinToString()}")
             }
 
             val prev = Thread.getDefaultUncaughtExceptionHandler()
@@ -39,7 +39,7 @@ object NnoxCrashLogger {
             Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
                 try {
                     val trace = Log.getStackTraceString(throwable)
-                    recordEvent("FATAL_CRASH", "Thread=${thread.name}\n$trace")
+                    recordEvent("FATAL_CRASH", "Thread=${thread.name} (id=${thread.id})\n$trace")
                 } catch (_: Throwable) {
                 }
                 prev?.uncaughtException(thread, throwable)
@@ -59,7 +59,7 @@ object NnoxCrashLogger {
         synchronized(lock) {
             runCatching {
                 val ts = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
-                val entry = "[$ts] [$level] $message\n----------------------------------------\n"
+                val entry = "[$ts] [$level]$message\n----------------------------------------\n"
                 when (level) {
                     "FATAL_CRASH", "ERROR" -> Log.e(TAG, message)
                     "WARN" -> Log.w(TAG, message)
@@ -86,15 +86,15 @@ object NnoxCrashLogger {
             val sb = StringBuilder()
             var line: String?
             var count = 0
-            while (reader.readLine().also { line = it } != null && count < 600) {
+            while (reader.readLine().also { line = it } != null && count < 900) {
                 sb.append(line).append('\n')
                 count++
             }
             reader.close()
             proc.waitFor()
-            if (sb.isEmpty()) "No process logcat captured for pid=$pid" else sb.toString()
+            if (sb.isEmpty()) "No logcat lines captured for pid=$pid" else sb.toString()
         }.getOrElse { err ->
-            "logcat unavailable: ${err.javaClass.simpleName}: ${err.message}"
+            "logcat capture error: ${err.javaClass.simpleName}:${err.message}"
         }
     }
 
@@ -105,12 +105,13 @@ object NnoxCrashLogger {
             return buildString {
                 appendLine("=== NNOX FULL DIAGNOSTIC & CRASH LOG ===")
                 appendLine("Generated: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())}")
-                appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} | Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
+                appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE}) | Android ${Build.VERSION.RELEASE} (SDK${Build.VERSION.SDK_INT})")
+                appendLine("ABIs: ${Build.SUPPORTED_ABIS.joinToString()}")
                 appendLine()
                 appendLine("--- RECORDED EVENTS & CRASHES ---")
                 appendLine(stored.ifEmpty { "[Empty]" })
                 appendLine()
-                appendLine("--- LIVE PROCESS LOGCAT ---")
+                appendLine("--- LIVE PROCESS LOGCAT (CURRENT PID) ---")
                 appendLine(liveLogcat)
             }
         }
@@ -119,7 +120,7 @@ object NnoxCrashLogger {
     fun getUiPreviewLogText(): String {
         val full = getFullLogText()
         return if (full.length > MAX_UI_CHARS) {
-            "[Showing last $MAX_UI_CHARS chars. Use Export .txt for full log]\n\n" + full.takeLast(MAX_UI_CHARS)
+            "[Showing last $MAX_UI_CHARS chars. Use Export .txt for complete log]\n\n" + full.takeLast(MAX_UI_CHARS)
         } else {
             full
         }
@@ -130,7 +131,7 @@ object NnoxCrashLogger {
             runCatching {
                 val file = ensureLogFile()
                 file.writeText("", Charsets.UTF_8)
-                recordEvent("INFO", "Logs cleared")
+                recordEvent("INFO", "Logs cleared by user")
             }
         }
     }

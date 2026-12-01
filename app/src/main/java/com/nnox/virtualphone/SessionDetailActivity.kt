@@ -3,16 +3,17 @@ package com.nnox.virtualphone
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -33,7 +34,7 @@ class SessionDetailActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        NnoxCrashLogger.install(this)
+        runCatching { NnoxCrashLogger.install(this) }
         setContentView(R.layout.activity_session_detail)
 
         storage = ProfileStorage(this)
@@ -65,15 +66,14 @@ class SessionDetailActivity : AppCompatActivity() {
             val p = profile ?: return@setOnClickListener
             if (storage.isSessionOpenedOnce(p.profileId)) {
                 btnRandomizeAll.visibility = View.GONE
+                AlertDialog.Builder(this)
+                    .setTitle("Locked")
+                    .setMessage("This session has already been opened once, so randomizing identifiers no longer works.")
+                    .setPositiveButton("OK", null)
+                    .show()
                 return@setOnClickListener
             }
-            p.androidId = PresetCatalog.randomHex(16)
-            p.advertisingId = java.util.UUID.randomUUID().toString()
-            p.gsfId = PresetCatalog.randomHex(16)
-            p.firebaseFid = java.util.UUID.randomUUID().toString()
-            p.bootId = java.util.UUID.randomUUID().toString()
-            p.wifiMac = PresetCatalog.randomMac()
-            p.fakeGoogleEmail = PresetCatalog.randomFakeEmail(p.profileId)
+            p.randomizeIdentifiers()
             storage.saveProfile(p)
             bindProfileInfo()
             Toast.makeText(this, "Session IDs randomized", Toast.LENGTH_SHORT).show()
@@ -134,6 +134,7 @@ class SessionDetailActivity : AppCompatActivity() {
             onLaunchApp = { pkg -> launchTargetApp(pkg) },
             onRemoveApp = { pkg ->
                 p.installedPackages.remove(pkg)
+                storage.removeAppCloneStorage(p.profileId, pkg)
                 storage.saveProfile(p)
                 bindProfileInfo()
             }
@@ -159,14 +160,10 @@ class SessionDetailActivity : AppCompatActivity() {
         }.toTypedArray()
 
         AlertDialog.Builder(this)
-            .setTitle("Add app to #${p.profileId}")
+            .setTitle("Add clean app to #${p.profileId}")
             .setItems(labels) { _, which ->
                 val chosenPkg = installed[which].packageName
-                if (!p.installedPackages.contains(chosenPkg)) {
-                    installIntoSession(chosenPkg)
-                } else {
-                    Toast.makeText(this, "Already added", Toast.LENGTH_SHORT).show()
-                }
+                installCleanIntoSession(chosenPkg)
             }
             .setNegativeButton("Close", null)
             .show()
@@ -179,23 +176,60 @@ class SessionDetailActivity : AppCompatActivity() {
         return if (idx >= 0) idx else 0
     }
 
-    private fun installIntoSession(pkg: String) {
+    private fun installCleanIntoSession(pkg: String) {
         val p = profile ?: return
         val userId = sessionUserId()
-        Toast.makeText(this, "Adding $pkg...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Wiping old data & installing clean $pkg...", Toast.LENGTH_SHORT).show()
+        NnoxCrashLogger.recordEvent("INFO", "Clean install started for $pkg in session #${p.profileId} (user=$userId)")
+
         Thread {
-            runCatching {
-                BlackBoxCore.get().installPackageAsUser(pkg, userId)
-            }.onFailure { t ->
-                NnoxCrashLogger.recordEvent("ERROR", "installPackageAsUser failed for $pkg (user=$userId)\n${android.util.Log.getStackTraceString(t)}")
+            var ok = false
+            var errMsg = ""
+            try {
+                runCatching { BlackBoxCore.get().uninstallPackageAsUser(pkg, userId) }
+                storage.wipeUserSandboxData(userId, pkg)
+                val apkCopied = storage.prepareFreshCleanCloneStorage(p.profileId, pkg)
+                NnoxCrashLogger.recordEvent("INFO", "prepareFreshCleanCloneStorage($pkg, user=$userId) = $apkCopied")
+
+                val res: Any? = runCatching {
+                    BlackBoxCore.get().installPackageAsUser(pkg, userId)
+                }.onFailure { t ->
+                    NnoxCrashLogger.recordEvent("ERROR", "BlackBox installPackageAsUser error for $pkg (user=$userId)\n${android.util.Log.getStackTraceString(t)}")
+                }.getOrNull()
+
+                val engineOk = if (res == null) {
+                    false
+                } else {
+                    val successField = runCatching { res.javaClass.getField("success").getBoolean(res) }.getOrNull()
+                    val isSuccessMethod = runCatching { res.javaClass.getMethod("isSuccess").invoke(res) as? Boolean }.getOrNull()
+                    val msgField = runCatching { res.javaClass.getField("msg").get(res)?.toString() }.getOrNull()
+                    val boolVal = successField ?: isSuccessMethod ?: true
+                    if (!boolVal) {
+                        errMsg = msgField ?: res.toString()
+                    }
+                    boolVal
+                }
+
+                ok = engineOk || apkCopied
+                if (!ok && errMsg.isEmpty()) errMsg = "Install failed"
+            } catch (e: Throwable) {
+                NnoxCrashLogger.recordEvent("ERROR", "installCleanIntoSession exception for $pkg\n${android.util.Log.getStackTraceString(e)}")
+                errMsg = e.message ?: e.javaClass.simpleName
+                ok = false
             }
+
             runOnUiThread {
-                if (!p.installedPackages.contains(pkg)) {
-                    p.installedPackages.add(pkg)
+                if (ok) {
+                    if (!p.installedPackages.contains(pkg)) {
+                        p.installedPackages.add(pkg)
+                    }
                     storage.saveProfile(p)
                     bindProfileInfo()
+                    Toast.makeText(this, "Clean app added: $pkg", Toast.LENGTH_SHORT).show()
+                } else {
+                    NnoxCrashLogger.recordEvent("WARN", "Clean install failed for $pkg: $errMsg")
+                    Toast.makeText(this, "Failed: $errMsg", Toast.LENGTH_LONG).show()
                 }
-                Toast.makeText(this, "Added $pkg to session #${p.profileId}", Toast.LENGTH_SHORT).show()
             }
         }.start()
     }
@@ -203,16 +237,17 @@ class SessionDetailActivity : AppCompatActivity() {
     private fun launchTargetApp(pkg: String) {
         val p = profile ?: return
         val userId = sessionUserId()
-        NnoxCrashLogger.recordEvent("INFO", "Launch requested for $pkg in session #${p.profileId} (user=$userId)")
+        NnoxCrashLogger.recordEvent("INFO", "Launching clean app $pkg in session #${p.profileId} (user=$userId)")
         Toast.makeText(this, "Launching $pkg (user=$userId)...", Toast.LENGTH_SHORT).show()
+
         Handler(Looper.getMainLooper()).postDelayed({
             runCatching {
                 BlackBoxCore.get().launchApk(pkg, userId)
             }.onFailure { e ->
-                NnoxCrashLogger.recordEvent("ERROR", "launchApk failed for $pkg (user=$userId)\n${android.util.Log.getStackTraceString(e)}")
-                Toast.makeText(this@SessionDetailActivity, "Launch error: ${e.message}", Toast.LENGTH_LONG).show()
+                NnoxCrashLogger.recordEvent("ERROR", "BlackBox launchApk failed for $pkg (user=$userId)\n${android.util.Log.getStackTraceString(e)}")
+                Toast.makeText(this@SessionDetailActivity, "Launch failed: ${e.message}", Toast.LENGTH_LONG).show()
             }
-        }, 400L)
+        }, 450L)
     }
 
     class SessionAppAdapter(
@@ -223,6 +258,14 @@ class SessionDetailActivity : AppCompatActivity() {
     ) : RecyclerView.Adapter<SessionAppAdapter.AppVH>() {
 
         class AppVH(v: View) : RecyclerView.ViewHolder(v) {
+            val ivIcon: ImageView = ImageView(v.context).apply {
+                val size = (40 * v.resources.displayMetrics.density).toInt()
+                layoutParams = LinearLayout.LayoutParams(size, size).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    marginEnd = (10 * v.resources.displayMetrics.density).toInt()
+                }
+                scaleType = ImageView.ScaleType.CENTER_CROP
+            }
             val tvAppName: TextView = v.findViewById(R.id.tvAppName)
             val tvAppPkg: TextView = v.findViewById(R.id.tvAppPkg)
             val btnRemove: ImageButton = v.findViewById(R.id.btnRemoveApp)
@@ -230,7 +273,17 @@ class SessionDetailActivity : AppCompatActivity() {
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): AppVH {
             val v = LayoutInflater.from(parent.context).inflate(R.layout.item_session_app, parent, false)
-            return AppVH(v)
+            val holder = AppVH(v)
+            val nameParent = holder.tvAppName.parent as? ViewGroup
+            if (nameParent != null && holder.ivIcon.parent == null) {
+                val idx = nameParent.indexOfChild(holder.tvAppName)
+                if (idx >= 0) {
+                    nameParent.addView(holder.ivIcon, idx)
+                } else {
+                    nameParent.addView(holder.ivIcon, 0)
+                }
+            }
+            return holder
         }
 
         override fun onBindViewHolder(holder: AppVH, position: Int) {
@@ -240,8 +293,10 @@ class SessionDetailActivity : AppCompatActivity() {
                 pm.getApplicationLabel(info).toString()
             }.getOrDefault(pkg)
 
+            val iconDrawable = runCatching { pm.getApplicationIcon(pkg) }.getOrNull()
+            holder.ivIcon.setImageDrawable(iconDrawable ?: pm.defaultActivityIcon)
             holder.tvAppName.text = label
-            holder.tvAppPkg.text = "$pkg  •  Tap to launch in container"
+            holder.tvAppPkg.text = "$pkg  •  Clean data • Tap to launch"
             holder.itemView.setOnClickListener { onLaunchApp(pkg) }
             holder.btnRemove.setOnClickListener { onRemoveApp(pkg) }
         }
