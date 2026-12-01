@@ -272,8 +272,10 @@ class SessionDetailActivity : AppCompatActivity() {
                     boolVal
                 }
 
-                ok = engineOk || apkCopied
-                if (!ok && errMsg.isEmpty()) errMsg = "Install failed"
+                // Report the real engine result (apkCopied no longer hides engine failures)
+                ok = engineOk
+                NnoxCrashLogger.recordEvent(if (ok) "INFO" else "ERROR", "Engine install result for $pkg (user=$userId): ok=$engineOk msg=$errMsg res=$res")
+                if (!ok && errMsg.isEmpty()) errMsg = "Engine install failed"
             } catch (e: Throwable) {
                 NnoxCrashLogger.recordEvent("ERROR", "installCleanIntoSession exception for $pkg\n${android.util.Log.getStackTraceString(e)}")
                 errMsg = e.message ?: e.javaClass.simpleName
@@ -304,7 +306,11 @@ class SessionDetailActivity : AppCompatActivity() {
 
         Handler(Looper.getMainLooper()).postDelayed({
             runCatching {
-                BlackBoxCore.get().launchApk(pkg, userId)
+                val launched = BlackBoxCore.get().launchApk(pkg, userId)
+                NnoxCrashLogger.recordEvent(if (launched) "INFO" else "ERROR", "launchApk($pkg, user=$userId) returned $launched")
+                if (!launched) {
+                    Toast.makeText(this@SessionDetailActivity, "Engine could not launch $pkg (not installed in engine?)", Toast.LENGTH_LONG).show()
+                }
             }.onFailure { e ->
                 NnoxCrashLogger.recordEvent("ERROR", "BlackBox launchApk failed for $pkg (user=$userId)\n${android.util.Log.getStackTraceString(e)}")
                 Toast.makeText(this@SessionDetailActivity, "Launch failed: ${e.message}", Toast.LENGTH_LONG).show()

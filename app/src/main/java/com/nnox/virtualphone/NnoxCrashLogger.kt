@@ -82,19 +82,19 @@ object NnoxCrashLogger {
 
     fun captureProcessLogcat(): String {
         return runCatching {
-            val pid = android.os.Process.myPid()
-            val proc = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "--pid=$pid", "-v", "threadtime"))
+            // No --pid: includes all processes of this app (:black engine, :p0.. proxy processes).
+            // Warnings and above only, keep the LAST lines (most recent events).
+            val proc = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-v", "threadtime", "*:W"))
             val reader = BufferedReader(InputStreamReader(proc.inputStream))
-            val sb = StringBuilder()
+            val last = java.util.ArrayDeque<String>()
             var line: String?
-            var count = 0
-            while (reader.readLine().also { line = it } != null && count < 900) {
-                sb.append(line).append('\n')
-                count++
+            while (reader.readLine().also { line = it } != null) {
+                last.addLast(line!!)
+                if (last.size > 1500) last.removeFirst()
             }
             reader.close()
             proc.waitFor()
-            if (sb.isEmpty()) "No logcat lines captured for pid=$pid" else sb.toString()
+            if (last.isEmpty()) "No logcat lines captured" else last.joinToString("\n")
         }.getOrElse { err ->
             "logcat capture error: ${err.javaClass.simpleName}: ${err.message}"
         }
@@ -113,7 +113,7 @@ object NnoxCrashLogger {
                 appendLine("--- RECORDED EVENTS & CRASHES ---")
                 appendLine(stored.ifEmpty { "[Empty]" })
                 appendLine()
-                appendLine("--- LIVE PROCESS LOGCAT (CURRENT PID) ---")
+                appendLine("--- APP LOGCAT (ALL APP PROCESSES, W/E, LAST 1500 LINES) ---")
                 appendLine(liveLogcat)
             }
         }
