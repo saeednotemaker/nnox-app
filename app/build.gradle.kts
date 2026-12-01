@@ -10,9 +10,13 @@ android {
     defaultConfig {
         applicationId = "com.nnox.virtualphone"
         minSdk = 26
-        targetSdk = 34
+        // BlackBox engine is most compatible with targetSdk 28 or lower
+        targetSdk = 28
         versionCode = 1
         versionName = "1.0.0"
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     buildTypes {
@@ -34,9 +38,15 @@ android {
     buildFeatures {
         viewBinding = true
     }
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
 }
 
 dependencies {
+    implementation(project(":Bcore"))
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")

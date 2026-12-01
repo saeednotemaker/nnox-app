@@ -3,16 +3,22 @@ plugins {
 }
 
 android {
-    compileSdkVersion rootProject.ext.compileSdkVersion
-    buildToolsVersion rootProject.ext.buildToolsVersion
-
-    aidlPackageWhiteList "android/app/IServiceConnection.aidl"
-    aidlPackageWhiteList "android/accounts/IAccountManagerResponse.aidl"
+    namespace 'top.niunaijun.android_mirror'
+    compileSdk = 30
 
     defaultConfig {
-        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        minSdk = 21
         consumerProguardFiles "consumer-rules.pro"
     }
+
+    buildFeatures {
+        aidl = true
+    }
+
+    aidlPackagedList = [
+        "android/app/IServiceConnection.aidl",
+        "android/accounts/IAccountManagerResponse.aidl"
+    ]
 
     buildTypes {
         release {
@@ -20,6 +26,7 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
@@ -29,6 +36,6 @@ android {
 dependencies {
     implementation 'androidx.appcompat:appcompat:1.2.0'
     implementation project(':Bcore:black-fake')
-    implementation "com.github.CodingGay.BlackReflection:core:$rootProject.ext.blackReflection"
-    annotationProcessor "com.github.CodingGay.BlackReflection:compiler:$rootProject.ext.blackReflection"
+    implementation "com.github.CodingGay.BlackReflection:core:1.1.2"
+    annotationProcessor "com.github.CodingGay.BlackReflection:compiler:1.1.2"
 }

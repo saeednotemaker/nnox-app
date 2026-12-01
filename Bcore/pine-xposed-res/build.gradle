@@ -1,27 +1,14 @@
-apply plugin: 'com.android.library'
+plugins {
+    id 'com.android.library'
+}
 
 android {
-    compileSdkVersion rootProject.ext.compileSdkVersion
-    buildToolsVersion rootProject.ext.buildToolsVersion
+    namespace 'top.canyie.dreamland'
+    compileSdk = 30
 
     defaultConfig {
-        minSdkVersion 19
-        targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
-
-        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        minSdk = 21
         consumerProguardFiles 'consumer-rules.pro'
-
-//        externalNativeBuild {
-//            cmake {
-//                cFlags '-Wall -Wextra -Werror -fvisibility=hidden -fvisibility-inlines-hidden'
-//                cppFlags '-std=c++17 -fno-exceptions -fno-rtti'
-//                // arguments '-DANDROID_STL=none' // built-in libcxx has exception
-//                abiFilters 'armeabi-v7a', 'arm64-v8a'
-//                targets 'pine'
-//            }
-//        }
     }
 
     buildTypes {
@@ -30,15 +17,10 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
-//
-//    externalNativeBuild {
-//        cmake {
-//            path "src/main/cpp/CMakeLists.txt"
-//        }
-//    }
 
-    buildFeatures {
-        // prefab true
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
     }
 }
 

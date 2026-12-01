@@ -16,6 +16,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import top.niunaijun.blackbox.BlackBoxCore
 
 class SessionDetailActivity : AppCompatActivity() {
 
@@ -140,10 +141,7 @@ class SessionDetailActivity : AppCompatActivity() {
             .setItems(labels) { _, which ->
                 val chosenPkg = installed[which].packageName
                 if (!p.installedPackages.contains(chosenPkg)) {
-                    p.installedPackages.add(chosenPkg)
-                    storage.saveProfile(p)
-                    bindProfileInfo()
-                    Toast.makeText(this, "اپ به این سشن اضافه شد", Toast.LENGTH_SHORT).show()
+                    installIntoSession(chosenPkg)
                 } else {
                     Toast.makeText(this, "این اپ قبلاً در این سشن اضافه شده", Toast.LENGTH_SHORT).show()
                 }
@@ -152,18 +150,46 @@ class SessionDetailActivity : AppCompatActivity() {
             .show()
     }
 
+    // Each session uses its own BlackBox userId, so its apps have separate, empty data
+    private fun sessionUserId(): Int = profile?.profileId?.toIntOrNull() ?: 0
+
+    private fun installIntoSession(pkg: String) {
+        val p = profile ?: return
+        val userId = sessionUserId()
+        Toast.makeText(this, "در حال نصب $pkg داخل سشن #${p.profileId} ...", Toast.LENGTH_SHORT).show()
+        Thread {
+            var ok = true
+            try {
+                BlackBoxCore.get().installPackageAsUser(pkg, userId)
+            } catch (e: Throwable) {
+                android.util.Log.e("Nnox", "install failed", e)
+                ok = false
+            }
+            runOnUiThread {
+                if (ok) {
+                    if (!p.installedPackages.contains(pkg)) p.installedPackages.add(pkg)
+                    storage.saveProfile(p)
+                    bindProfileInfo()
+                    Toast.makeText(this, "اپ داخل سشن خام نصب شد", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, "نصب داخل موتور ناموفق بود", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
     private fun launchTargetApp(pkg: String) {
         val p = profile ?: return
         p.refreshDynamicIdentifiersOnLaunch()
         storage.saveProfile(p)
         bindProfileInfo()
 
-        val launchIntent = packageManager.getLaunchIntentForPackage(pkg)
-        if (launchIntent != null) {
-            Toast.makeText(this, "اجرای گرافیکی $pkg با پروفایل #${p.profileId}...", Toast.LENGTH_SHORT).show()
-            startActivity(launchIntent)
-        } else {
-            Toast.makeText(this, "پکیج $pkg روی گوشی نصب نیست", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "اجرای $pkg داخل سشن #${p.profileId} ...", Toast.LENGTH_SHORT).show()
+        try {
+            BlackBoxCore.get().launchApk(pkg, sessionUserId())
+        } catch (e: Throwable) {
+            android.util.Log.e("Nnox", "launch failed", e)
+            Toast.makeText(this, "اجرا ناموفق بود", Toast.LENGTH_LONG).show()
         }
     }
 
