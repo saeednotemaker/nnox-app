@@ -53,6 +53,7 @@ class ProfileStorage(private val context: Context) {
         File(visibleDir, "Download").mkdirs()
         File(visibleDir, "Documents").mkdirs()
         File(visibleDir, "Telegram").mkdirs()
+        File(visibleDir, "ClonedApks").mkdirs()
 
         val jsonObj = profile.toJson()
         jsonObj.put("internalSandboxPath", internalDir.absolutePath)
@@ -77,11 +78,16 @@ class ProfileStorage(private val context: Context) {
             val targetApk = File(cloneDir, "base.apk")
             sourceApk.copyTo(targetApk, overwrite = true)
 
+            val publicCloneDir = File(File(devicePhoneRoot, profileId), "ClonedApks").apply { mkdirs() }
+            val publicApk = File(publicCloneDir, "${packageName}_session_${profileId}.apk")
+            sourceApk.copyTo(publicApk, overwrite = true)
+
             val meta = JSONObject().apply {
                 put("profileId", profileId)
                 put("packageName", packageName)
                 put("sourceApkPath", sourceApk.absolutePath)
                 put("clonedApkPath", targetApk.absolutePath)
+                put("publicInstallableApkPath", publicApk.absolutePath)
                 put("clonedApkSizeBytes", targetApk.length())
                 put("updatedAt", System.currentTimeMillis())
             }
@@ -90,10 +96,21 @@ class ProfileStorage(private val context: Context) {
         }.getOrDefault(false)
     }
 
+    fun getCloneApkFile(profileId: String, packageName: String): File? {
+        val internalApk = File(File(internalSandboxRoot, profileId), "clones/$packageName/base.apk")
+        if (internalApk.exists() && internalApk.length() > 0L) return internalApk
+        val publicApk = File(File(devicePhoneRoot, profileId), "ClonedApks/${packageName}_session_${profileId}.apk")
+        return if (publicApk.exists() && publicApk.length() > 0L) publicApk else null
+    }
+
     fun removeAppCloneStorage(profileId: String, packageName: String) {
         val cloneDir = File(File(internalSandboxRoot, profileId), "clones/$packageName")
         if (cloneDir.exists()) {
             cloneDir.deleteRecursively()
+        }
+        val publicApk = File(File(devicePhoneRoot, profileId), "ClonedApks/${packageName}_session_${profileId}.apk")
+        if (publicApk.exists()) {
+            publicApk.delete()
         }
     }
 

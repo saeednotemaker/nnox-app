@@ -3,8 +3,10 @@ package com.nnox.virtualphone
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import android.view.LayoutInflater
@@ -15,9 +17,11 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.FileProvider
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import top.niunaijun.blackbox.BlackBoxCore
+import java.io.File
 
 class SessionDetailActivity : AppCompatActivity() {
 
@@ -217,6 +221,27 @@ class SessionDetailActivity : AppCompatActivity() {
         }.start()
     }
 
+    private fun promptInstallClonedApk(p: VirtualPhoneProfile, pkg: String) {
+        val apkFile: File? = storage.getCloneApkFile(p.profileId, pkg)
+        if (apkFile == null || !apkFile.exists()) {
+            Toast.makeText(this, "فایل APK کلون‌شده برای $pkg پیدا نشد", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        runCatching {
+            val uri: Uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apkFile)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+        }.onFailure { err ->
+            Log.e("NnoxBox", "Failed launching package installer for ${apkFile.absolutePath}", err)
+            Toast.makeText(this, "باز کردن نصاب APK خطا داد: ${err.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun launchTargetApp(pkg: String) {
         val p = profile ?: return
         val userId = sessionUserId()
@@ -226,22 +251,24 @@ class SessionDetailActivity : AppCompatActivity() {
             bindProfileInfo()
         }
 
-        Toast.makeText(this, "تلاش برای اجرای $pkg در سشن #${p.profileId} (user=$userId)...", Toast.LENGTH_SHORT).show()
-        try {
-            val launched = runCatching {
-                BlackBoxCore.get().launchApk(pkg, userId)
-                true
-            }.getOrElse { e ->
-                Log.e("NnoxBox", "BlackBox launchApk failed for $pkg user=$userId", e)
-                Toast.makeText(this, "اجرای کانتینری خطا داد: ${e.message ?: e.javaClass.simpleName}", Toast.LENGTH_LONG).show()
-                false
-            }
-            if (!launched) {
-                Log.i("NnoxBox", "Fallback check only for $pkg in session ${p.profileId}")
-            }
-        } catch (e: Throwable) {
-            Log.e("NnoxBox", "launch failed for $pkg user=$userId", e)
-            Toast.makeText(this, "اجرا ناموفق بود: ${e.message ?: e.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "اجرای $pkg در سشن #${p.profileId} (user=$userId)...", Toast.LENGTH_SHORT).show()
+        val launchedInBox = runCatching {
+            BlackBoxCore.get().launchApk(pkg, userId)
+            true
+        }.getOrElse { e ->
+            Log.w("NnoxBox", "BlackBox launchApk failed for $pkg user=$userId, offering APK installer", e)
+            false
+        }
+
+        if (!launchedInBox) {
+            AlertDialog.Builder(this)
+                .setTitle("اجرای کانتینری با خطا روبه‌رو شد")
+                .setMessage("اجرای مستقیم داخل موتور برای $pkg خطا داد. می‌خواهی فایل APK کلون‌شده سشن را با نصاب سیستم نصب/اجرا کنی؟")
+                .setPositiveButton("نصب APK کلون") { _, _ ->
+                    promptInstallClonedApk(p, pkg)
+                }
+                .setNegativeButton("بستن", null)
+                .show()
         }
     }
 
@@ -271,7 +298,7 @@ class SessionDetailActivity : AppCompatActivity() {
             }.getOrDefault(pkg)
 
             holder.tvAppName.text = label
-            holder.tvAppPkg.text = "$pkg  •  Tap to launch in container"
+            holder.tvAppPkg.text = "$pkg  •  Tap to launch or install clone APK"
             holder.itemView.setOnClickListener { onLaunchApp(pkg) }
             holder.btnRemove.setOnClickListener { onRemoveApp(pkg) }
         }
