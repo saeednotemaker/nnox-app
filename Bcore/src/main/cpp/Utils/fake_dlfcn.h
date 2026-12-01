@@ -1,3 +1,12 @@
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <cstdlib>
+#include <cstdio>
+#include <cerrno>
+#include <cstdarg>
+#include <unistd.h>
+#include <sys/types.h>
 #ifndef DLFCN_H
 #define DLFCN_H
 

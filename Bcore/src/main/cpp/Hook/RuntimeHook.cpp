@@ -1,3 +1,12 @@
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <cstdlib>
+#include <cstdio>
+#include <cerrno>
+#include <cstdarg>
+#include <unistd.h>
+#include <sys/types.h>
 //
 // Created by Milk on 5/5/21.
 //

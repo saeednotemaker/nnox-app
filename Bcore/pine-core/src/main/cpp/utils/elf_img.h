@@ -1,3 +1,12 @@
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <cstdlib>
+#include <cstdio>
+#include <cerrno>
+#include <cstdarg>
+#include <unistd.h>
+#include <sys/types.h>
 //
 // From https://github.com/ganyao114/SandHook/blob/master/hooklib/src/main/cpp/includes/elf_util.h
 // Original work Copyright (c) Swift Gan (github user ganyao114)
