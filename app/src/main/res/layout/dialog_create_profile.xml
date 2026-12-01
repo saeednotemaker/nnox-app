@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="نام پروفایل (اختیاری)"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <EditText
+            android:id="@+id/etProfileName"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="مثلاً Korea POCO 1"
+            android:inputType="text" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="مدل و سخت‌افزار گوشی (Device Template)"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <Spinner
+            android:id="@+id/spinnerDevice"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="ریجن، ساعت جهانی و اپراتور"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <Spinner
+            android:id="@+id/spinnerRegion"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <LinearLayout
+            android:id="@+id/layoutCustomRegion"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <EditText
+                android:id="@+id/etCustomCountry"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="کد کشور (مثلاً KR یا US)" />
+
+            <EditText
+                android:id="@+id/etCustomLocale"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="Locale (مثلاً ko-KR)" />
+
+            <EditText
+                android:id="@+id/etCustomTimezone"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="Timezone (مثلاً Asia/Seoul)" />
+
+            <EditText
+                android:id="@+id/etCustomCarrier"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="نام اپراتور (مثلاً SKTelecom)" />
+
+            <EditText
+                android:id="@+id/etCustomMccMnc"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="MCC+MNC (مثلاً 45005)" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="رفتار شناسه‌ها (Android ID / Ad ID)"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <Spinner
+            android:id="@+id/spinnerIdBehavior"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <EditText
+            android:id="@+id/etCustomAndroidId"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="مقدار دستی 16 کاراکتری Android ID"
+            android:visibility="gone" />
+
+        <CheckBox
+            android:id="@+id/cbBlockLocation"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:checked="true"
+            android:text="مسدود کردن کامل Location (خاموش در پروفایل)" />
+
+        <CheckBox
+            android:id="@+id/cbBreakGms"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:checked="true"
+            android:text="Break Play Services (قطع ردیابی GMS)" />
+
+        <CheckBox
+            android:id="@+id/cbIsolateAccounts"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:checked="true"
+            android:text="Isolate accounts per profile (حساب فیک مجزا)" />
+
+        <CheckBox
+            android:id="@+id/cbIsolateAppStores"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:checked="true"
+            android:text="Isolate app_* stores per profile" />
+
+        <CheckBox
+            android:id="@+id/cbIsolateKeystore"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:checked="true"
+            android:text="Isolate keystore namespace (نرم‌افزاری)" />
+
+    </LinearLayout>
+</ScrollView>
