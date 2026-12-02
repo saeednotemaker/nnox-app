@@ -87,6 +87,14 @@ class ProfileStorage(private val context: Context) {
         File(internalDir, "profile.json").writeText(jsonObj.toString(2), Charsets.UTF_8)
     }
 
+    /** Writes the profile where the engine (virtual app process) reads it at app start. */
+    fun publishProfileForEngine(userId: Int, profile: VirtualPhoneProfile) {
+        runCatching {
+            val dir = File(context.filesDir, "nnox_active").apply { mkdirs() }
+            File(dir, "user_$userId.json").writeText(profile.toJson().toString(), Charsets.UTF_8)
+        }
+    }
+
     fun prepareFreshCleanCloneStorage(profileId: String, packageName: String): Boolean {
         return runCatching {
             val appInfo = context.packageManager.getApplicationInfo(packageName, PackageManager.GET_META_DATA)

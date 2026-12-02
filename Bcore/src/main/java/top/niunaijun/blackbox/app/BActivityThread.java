@@ -364,6 +364,11 @@ public class BActivityThread extends IBActivityThread.Stub {
         }
         Application application;
         try {
+            try {
+                NnoxDeviceSpoof.apply(BlackBoxCore.getContext(), getUserId(), packageName);
+            } catch (Throwable t) {
+                android.util.Log.e("NnoxSpoof", "apply failed", t);
+            }
             onBeforeCreateApplication(packageName, processName, packageContext);
             application = BRLoadedApk.get(loadedApk).makeApplication(false, null);
             mInitialApplication = application;

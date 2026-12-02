@@ -324,6 +324,10 @@ class SessionDetailActivity : AppCompatActivity() {
         NnoxCrashLogger.recordEvent("INFO", "Launching clean app $pkg in session #${p.profileId} (user=$userId)")
         Toast.makeText(this, "Launching $pkg (user=$userId)...", Toast.LENGTH_SHORT).show()
 
+        // Publish profile for the engine and kill any running instance so hooks apply on a fresh process
+        storage.publishProfileForEngine(userId, p)
+        runCatching { BlackBoxCore.get().stopPackage(pkg, userId) }
+
         Handler(Looper.getMainLooper()).postDelayed({
             runCatching {
                 val launched = BlackBoxCore.get().launchApk(pkg, userId)
