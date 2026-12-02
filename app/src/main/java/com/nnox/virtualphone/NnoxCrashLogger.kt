@@ -80,21 +80,30 @@ object NnoxCrashLogger {
         }
     }
 
+    private val NOISE = Regex(
+        "InsetsSource|SKIA|HWUI|BLASTBufferQueue|MIUI|Miui|Choreographer|WindowOnBackDispatcher|" +
+        "PerfMonitor|MMUD|PowerHal|FramePredict|M-ProMotion|ImeTracker|InsetsController|" +
+        "VRI\\[|DecorView|HandWriting|libEGL|vulkan|GrallocExtra|CompatChangeReporter|ScrollerOptimization|" +
+        "Access denied finding property|perfctl|NativeTurboSched|ComputilityLevel|pwIris|Davey"
+    )
+
     fun captureProcessLogcat(): String {
         return runCatching {
-            // No --pid: includes all processes of this app (:black engine, :p0.. proxy processes).
-            // Warnings and above only, keep the LAST lines (most recent events).
+            // All processes of this app (:black engine, :p0.. proxy processes), warnings and above,
+            // system-UI noise removed, only the most recent lines kept.
             val proc = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-v", "threadtime", "*:W"))
             val reader = BufferedReader(InputStreamReader(proc.inputStream))
             val last = java.util.ArrayDeque<String>()
             var line: String?
             while (reader.readLine().also { line = it } != null) {
-                last.addLast(line!!)
-                if (last.size > 1500) last.removeFirst()
+                val l = line!!
+                if (NOISE.containsMatchIn(l)) continue
+                last.addLast(l)
+                if (last.size > 400) last.removeFirst()
             }
             reader.close()
             proc.waitFor()
-            if (last.isEmpty()) "No logcat lines captured" else last.joinToString("\n")
+            if (last.isEmpty()) "No relevant logcat lines captured" else last.joinToString("\n")
         }.getOrElse { err ->
             "logcat capture error: ${err.javaClass.simpleName}: ${err.message}"
         }
@@ -113,7 +122,7 @@ object NnoxCrashLogger {
                 appendLine("--- RECORDED EVENTS & CRASHES ---")
                 appendLine(stored.ifEmpty { "[Empty]" })
                 appendLine()
-                appendLine("--- APP LOGCAT (ALL APP PROCESSES, W/E, LAST 1500 LINES) ---")
+                appendLine("--- APP LOGCAT (ALL APP PROCESSES, W/E, FILTERED, LAST 400 LINES) ---")
                 appendLine(liveLogcat)
             }
         }
