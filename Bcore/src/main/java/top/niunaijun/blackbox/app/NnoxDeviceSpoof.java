@@ -38,8 +38,14 @@ public final class NnoxDeviceSpoof {
         }
         sApplied = true;
         try { setBuildFields(p); } catch (Throwable t) { Log.e(TAG, "Build fields failed", t); }
-        try { hookSystemProperties(p); } catch (Throwable t) { Log.e(TAG, "SystemProperties hook failed", t); }
-        try { hookAndroidId(p); } catch (Throwable t) { Log.e(TAG, "android_id hook failed", t); }
+        // Pine aborts the whole process on Android 16+ ("Unexpected android version 36"),
+        // and a native abort cannot be caught, so Pine-based hooks are skipped there.
+        if (android.os.Build.VERSION.SDK_INT >= 36) {
+            Log.w(TAG, "SDK " + android.os.Build.VERSION.SDK_INT + ": Pine hooks skipped, only Build.* fields spoofed");
+        } else {
+            try { hookSystemProperties(p); } catch (Throwable t) { Log.e(TAG, "SystemProperties hook failed", t); }
+            try { hookAndroidId(p); } catch (Throwable t) { Log.e(TAG, "android_id hook failed", t); }
+        }
         Log.i(TAG, "applied profile: model=" + p.optString("model") + " user=" + userId + " pkg=" + packageName);
     }
 
