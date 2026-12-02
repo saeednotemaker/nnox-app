@@ -287,6 +287,11 @@ public class IActivityManagerProxy extends ClassInvocationStub {
         }
     }
 
+    // 14.0+ (bindIsolatedService was renamed to bindServiceInstance; same argument layout)
+    @ProxyMethod("bindServiceInstance")
+    public static class BindServiceInstance extends BindIsolatedService {
+    }
+
     @ProxyMethod("unbindService")
     public static class UnbindService extends MethodHook {
 
