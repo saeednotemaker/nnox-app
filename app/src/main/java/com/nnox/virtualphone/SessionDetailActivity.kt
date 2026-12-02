@@ -243,17 +243,37 @@ class SessionDetailActivity : AppCompatActivity() {
             var ok = false
             var errMsg = ""
             try {
+                var apkToInstall: java.io.File? = apk
                 if (backupFirst) {
                     val b = AppBackup(this).backup(pkg)
-                    NnoxCrashLogger.recordEvent("INFO", "Backup of $pkg -> ${b.file?.name ?: "FAILED: ${b.error}"} (splits=${b.hasSplits})")
+                    NnoxCrashLogger.recordEvent("INFO", "Backup of $pkg -> ${b.file?.name ?: "FAILED: ${b.error}"} (splits=${b.hasSplits}, publicCopy=${b.publicSaved})")
+                    if (b.file == null) {
+                        runOnUiThread {
+                            Toast.makeText(this, "Backup failed (${b.error}). Use \"From file\" and pick the APK manually.", Toast.LENGTH_LONG).show()
+                        }
+                        return@Thread
+                    }
+                    if (b.hasSplits) {
+                        runOnUiThread {
+                            Toast.makeText(this, "$pkg is a split app; a single-APK clone is impossible. Use \"From file\" with a full APK.", Toast.LENGTH_LONG).show()
+                        }
+                        return@Thread
+                    }
+                    apkToInstall = b.file
+                    if (b.publicSaved) {
+                        runOnUiThread {
+                            Toast.makeText(this, "Backup saved in ${AppBackup.PUBLIC_REL_PATH}", Toast.LENGTH_SHORT).show()
+                        }
+                    }
                 }
+                val finalApk: java.io.File? = apkToInstall
                 runCatching { BlackBoxCore.get().uninstallPackageAsUser(pkg, userId) }
                 storage.wipeUserSandboxData(userId, pkg)
-                val apkCopied = if (apk == null) storage.prepareFreshCleanCloneStorage(p.profileId, pkg) else false
+                val apkCopied = if (finalApk == null) storage.prepareFreshCleanCloneStorage(p.profileId, pkg) else false
                 NnoxCrashLogger.recordEvent("INFO", "prepareFreshCleanCloneStorage($pkg, user=$userId) = $apkCopied")
 
                 val res: Any? = runCatching {
-                    if (apk != null) BlackBoxCore.get().installPackageAsUser(apk, userId)
+                    if (finalApk != null) BlackBoxCore.get().installPackageAsUser(finalApk, userId)
                     else BlackBoxCore.get().installPackageAsUser(pkg, userId)
                 }.onFailure { t ->
                     NnoxCrashLogger.recordEvent("ERROR", "BlackBox installPackageAsUser error for $pkg (user=$userId)\n${android.util.Log.getStackTraceString(t)}")
