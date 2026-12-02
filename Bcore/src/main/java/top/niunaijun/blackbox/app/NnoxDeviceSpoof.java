@@ -38,6 +38,7 @@ public final class NnoxDeviceSpoof {
         }
         sApplied = true;
         try { setBuildFields(p); } catch (Throwable t) { Log.e(TAG, "Build fields failed", t); }
+        try { setExtraBuildFields(p); } catch (Throwable t) { Log.e(TAG, "extra Build fields failed", t); }
         // Pine aborts the whole process on Android 16+ ("Unexpected android version 36"),
         // and a native abort cannot be caught, so Pine-based hooks are skipped there.
         if (android.os.Build.VERSION.SDK_INT >= 36) {
@@ -45,6 +46,7 @@ public final class NnoxDeviceSpoof {
         } else {
             try { hookSystemProperties(p); } catch (Throwable t) { Log.e(TAG, "SystemProperties hook failed", t); }
             try { hookAndroidId(p); } catch (Throwable t) { Log.e(TAG, "android_id hook failed", t); }
+            try { hookMacAddresses(p); } catch (Throwable t) { Log.e(TAG, "MAC hook failed", t); }
         }
         Log.i(TAG, "applied profile: model=" + p.optString("model") + " user=" + userId + " pkg=" + packageName);
     }
@@ -93,6 +95,26 @@ public final class NnoxDeviceSpoof {
         setStatic(b, "SOC_MODEL", p.optString("socModel"));
     }
 
+    /**
+     * Fields that are safe to set via reflection regardless of Pine/Android version,
+     * since they don't require any native hooking (unlike SystemProperties/android_id).
+     */
+    private static void setExtraBuildFields(JSONObject p) {
+        Class<?> b = android.os.Build.class;
+        setStatic(b, "ID", p.optString("buildId"));
+        setStatic(b, "TYPE", p.optString("buildType"));
+        setStatic(b, "TAGS", p.optString("buildTags"));
+        setStatic(b, "BOOTLOADER", p.optString("buildBootloader"));
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            setStatic(b, "SOC_MANUFACTURER", p.optString("socManufacturer"));
+        }
+        String display = p.optString("buildDisplay");
+        if (display == null || display.isEmpty()) {
+            display = p.optString("buildId") + ".release-keys";
+        }
+        setStatic(b, "DISPLAY", display);
+    }
+
     private static Map<String, String> propMap(JSONObject p) {
         Map<String, String> m = new HashMap<>();
         String model = p.optString("model"), brand = p.optString("brand"),
@@ -133,8 +155,9 @@ public final class NnoxDeviceSpoof {
     }
 
     private static void hookAndroidId(JSONObject p) {
-        final String id = p.optString("androidId");
-        if (id == null || id.isEmpty()) return;
+        String mode = p.optString("androidIdBehavior", "FIXED");
+        final String id = "RESTRICTED".equals(mode) ? "" : p.optString("androidId");
+        if (id == null) return;
         XC_MethodHook hook = new XC_MethodHook() {
             @Override
             protected void beforeHookedMethod(MethodHookParam param) {
@@ -146,5 +169,33 @@ public final class NnoxDeviceSpoof {
         Class<?> secure = android.provider.Settings.Secure.class;
         try { XposedHelpers.findAndHookMethod(secure, "getString", ContentResolver.class, String.class, hook); } catch (Throwable t) { Log.w(TAG, "Secure.getString: " + t); }
         try { XposedHelpers.findAndHookMethod(secure, "getStringForUser", ContentResolver.class, String.class, int.class, hook); } catch (Throwable t) { Log.w(TAG, "Secure.getStringForUser: " + t); }
+    }
+
+    /**
+     * WiFi/Bluetooth MAC. RESTRICTED returns the real placeholder Android itself returns
+     * ("02:00:00:00:00:00") when it blocks MAC access on modern Android, so the behavior
+     * is indistinguishable from stock privacy restrictions.
+     */
+    private static void hookMacAddresses(JSONObject p) {
+        String mode = p.optString("androidIdBehavior", "FIXED");
+        final String mac = "RESTRICTED".equals(mode) ? "02:00:00:00:00:00" : p.optString("wifiMac");
+        if (mac == null || mac.isEmpty()) return;
+
+        Class<?> wifiInfo = XposedHelpers.findClassIfExists("android.net.wifi.WifiInfo", null);
+        if (wifiInfo != null) {
+            try {
+                XposedHelpers.findAndHookMethod(wifiInfo, "getMacAddress", new XC_MethodHook() {
+                    @Override protected void beforeHookedMethod(MethodHookParam param) { param.setResult(mac); }
+                });
+            } catch (Throwable t) { Log.w(TAG, "WifiInfo.getMacAddress: " + t); }
+        }
+        Class<?> btAdapter = XposedHelpers.findClassIfExists("android.bluetooth.BluetoothAdapter", null);
+        if (btAdapter != null) {
+            try {
+                XposedHelpers.findAndHookMethod(btAdapter, "getAddress", new XC_MethodHook() {
+                    @Override protected void beforeHookedMethod(MethodHookParam param) { param.setResult(mac); }
+                });
+            } catch (Throwable t) { Log.w(TAG, "BluetoothAdapter.getAddress: " + t); }
+        }
     }
 }

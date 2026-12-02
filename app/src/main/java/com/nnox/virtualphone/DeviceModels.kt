@@ -11,7 +11,8 @@ import kotlin.random.Random
 
 enum class AndroidIdBehavior(val label: String) {
     FIXED("Fixed"),
-    RANDOM("Random")
+    RANDOM("Random Per Launch"),
+    RESTRICTED("Restricted (blocked)")
 }
 
 data class DeviceTemplate(
@@ -24,7 +25,14 @@ data class DeviceTemplate(
     val socModel: String,
     val androidVersion: String,
     val sdk: Int,
-    val fingerprint: String
+    val fingerprint: String,
+    // Extra Build.* identifiers spoofable via reflection (no native hook needed).
+    val buildId: String = "UP1A.231005.007",
+    val buildDisplay: String = "",
+    val buildType: String = "user",
+    val buildTags: String = "release-keys",
+    val buildBootloader: String = "unknown",
+    val socManufacturer: String = ""
 )
 
 data class RegionCarrierPreset(
@@ -34,7 +42,9 @@ data class RegionCarrierPreset(
     val localeTag: String,
     val carrierName: String,
     val mccMnc: String,
-    val wifiSsid: String
+    val wifiSsid: String,
+    // Display-only ISO country used for SIM/Network Country ISO fields. Not tied to real SIM/network.
+    val isoCountry: String = "us"
 )
 
 data class VirtualPhoneProfile(
@@ -44,6 +54,7 @@ data class VirtualPhoneProfile(
     val template: DeviceTemplate,
     val regionId: String,
     val regionTitle: String,
+    val regionIsoCountry: String,
     val timezoneId: String,
     val localeTag: String,
     val carrierName: String,
@@ -103,6 +114,13 @@ data class VirtualPhoneProfile(
             put("androidVersion", template.androidVersion)
             put("sdk", template.sdk)
             put("fingerprint", template.fingerprint)
+            put("buildId", template.buildId)
+            put("buildDisplay", template.buildDisplay)
+            put("buildType", template.buildType)
+            put("buildTags", template.buildTags)
+            put("buildBootloader", template.buildBootloader)
+            put("socManufacturer", template.socManufacturer)
+            put("isoCountry", regionIsoCountry)
             put("regionId", regionId)
             put("regionTitle", regionTitle)
             put("timezoneId", timezoneId)
@@ -140,15 +158,21 @@ data class VirtualPhoneProfile(
                 socModel = obj.optString("socModel", "Snapdragon 8 Gen 3"),
                 androidVersion = obj.optString("androidVersion", "14"),
                 sdk = obj.optInt("sdk", 34),
-                fingerprint = obj.optString("fingerprint", "samsung/e3qks/e3q:14/UP1A.231005.007/S928NKSU1AWK9:user/release-keys")
+                fingerprint = obj.optString("fingerprint", "samsung/e3qks/e3q:14/UP1A.231005.007/S928NKSU1AWK9:user/release-keys"),
+                buildId = obj.optString("buildId", "UP1A.231005.007"),
+                buildDisplay = obj.optString("buildDisplay", ""),
+                buildType = obj.optString("buildType", "user"),
+                buildTags = obj.optString("buildTags", "release-keys"),
+                buildBootloader = obj.optString("buildBootloader", "unknown"),
+                socManufacturer = obj.optString("socManufacturer", "")
             )
             val matchedTpl = PresetCatalog.deviceTemplates.find { it.id == tplId } ?: defaultTpl
 
             val rawBehavior = obj.optString("androidIdBehavior", AndroidIdBehavior.FIXED.name)
-            val parsedBehavior = if (rawBehavior == AndroidIdBehavior.RANDOM.name) {
-                AndroidIdBehavior.RANDOM
-            } else {
-                AndroidIdBehavior.FIXED
+            val parsedBehavior = when (rawBehavior) {
+                AndroidIdBehavior.RANDOM.name -> AndroidIdBehavior.RANDOM
+                AndroidIdBehavior.RESTRICTED.name -> AndroidIdBehavior.RESTRICTED
+                else -> AndroidIdBehavior.FIXED
             }
 
             val pkgs = mutableListOf<String>()
@@ -167,6 +191,7 @@ data class VirtualPhoneProfile(
                 template = matchedTpl,
                 regionId = obj.optString("regionId", "kr_seoul"),
                 regionTitle = obj.optString("regionTitle", "South Korea - Seoul (KR)"),
+                regionIsoCountry = obj.optString("isoCountry", "kr"),
                 timezoneId = obj.optString("timezoneId", "Asia/Seoul"),
                 localeTag = obj.optString("localeTag", "ko-KR"),
                 carrierName = obj.optString("carrierName", "SKTelecom"),
@@ -256,14 +281,14 @@ object PresetCatalog {
     )
 
     val regionPresets: List<RegionCarrierPreset> = listOf(
-        RegionCarrierPreset("kr_seoul", "South Korea - Seoul (KR)", "Asia/Seoul", "ko-KR", "SKTelecom", "45005", "KT_GiGA_5G_8821"),
-        RegionCarrierPreset("kr_kt", "South Korea - Busan (KR)", "Asia/Seoul", "ko-KR", "KT", "45008", "SK_WiFiGIGA_4092"),
-        RegionCarrierPreset("kr_lgu", "South Korea - Incheon (KR)", "Asia/Seoul", "ko-KR", "LG U+", "45006", "UplusNet_5G_7710"),
-        RegionCarrierPreset("jp_tokyo", "Japan - Tokyo (JP)", "Asia/Tokyo", "ja-JP", "NTT DOCOMO", "44010", "docomo_5G_3319"),
-        RegionCarrierPreset("de_berlin", "Germany - Berlin (DE)", "Europe/Berlin", "de-DE", "Telekom.de", "26201", "FRITZ!Box_7590_AX"),
-        RegionCarrierPreset("gb_london", "United Kingdom - London (GB)", "Europe/London", "en-GB", "EE", "23430", "BT-Hub6-91A2"),
-        RegionCarrierPreset("us_ny", "United States - New York (US)", "America/New_York", "en-US", "T-Mobile", "310260", "SpectrumSetup-5G"),
-        RegionCarrierPreset("custom_region", "Custom Region / Carrier", "UTC", "en-US", "CustomCarrier", "00101", "Custom_WiFi_5G")
+        RegionCarrierPreset("kr_seoul", "South Korea - Seoul (KR)", "Asia/Seoul", "ko-KR", "SKTelecom", "45005", "KT_GiGA_5G_8821", "kr"),
+        RegionCarrierPreset("kr_kt", "South Korea - Busan (KR)", "Asia/Seoul", "ko-KR", "KT", "45008", "SK_WiFiGIGA_4092", "kr"),
+        RegionCarrierPreset("kr_lgu", "South Korea - Incheon (KR)", "Asia/Seoul", "ko-KR", "LG U+", "45006", "UplusNet_5G_7710", "kr"),
+        RegionCarrierPreset("jp_tokyo", "Japan - Tokyo (JP)", "Asia/Tokyo", "ja-JP", "NTT DOCOMO", "44010", "docomo_5G_3319", "jp"),
+        RegionCarrierPreset("de_berlin", "Germany - Berlin (DE)", "Europe/Berlin", "de-DE", "Telekom.de", "26201", "FRITZ!Box_7590_AX", "de"),
+        RegionCarrierPreset("gb_london", "United Kingdom - London (GB)", "Europe/London", "en-GB", "EE", "23430", "BT-Hub6-91A2", "gb"),
+        RegionCarrierPreset("us_ny", "United States - New York (US)", "America/New_York", "en-US", "T-Mobile", "310260", "SpectrumSetup-5G", "us"),
+        RegionCarrierPreset("custom_region", "Custom Region / Carrier", "UTC", "en-US", "CustomCarrier", "00101", "Custom_WiFi_5G", "us")
     )
 
     fun randomNumericId(digits: Int): String {
@@ -319,6 +344,7 @@ object PresetCatalog {
             template = template,
             regionId = region.id,
             regionTitle = region.title,
+            regionIsoCountry = region.isoCountry,
             timezoneId = region.timezoneId,
             localeTag = region.localeTag,
             carrierName = region.carrierName,

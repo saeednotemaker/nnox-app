@@ -36,6 +36,28 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content" />
 
+        <LinearLayout
+            android:id="@+id/layoutCustomDevice"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <EditText android:id="@+id/etCdModel" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Build Model (مثلاً SM-S928N)" />
+            <EditText android:id="@+id/etCdBrand" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Build Brand" />
+            <EditText android:id="@+id/etCdManufacturer" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Build Manufacturer" />
+            <EditText android:id="@+id/etCdDevice" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Build Device (codename)" />
+            <EditText android:id="@+id/etCdProduct" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Build Product" />
+            <EditText android:id="@+id/etCdFingerprint" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Build Fingerprint (کامل)" />
+            <EditText android:id="@+id/etCdSoc" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="SoC Model (مثلاً Snapdragon 8 Gen 3)" />
+            <EditText android:id="@+id/etCdSocManufacturer" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="SoC Manufacturer (مثلاً Qualcomm)" />
+            <EditText android:id="@+id/etCdBuildId" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Build ID (مثلاً UP1A.231005.007)" />
+            <EditText android:id="@+id/etCdBuildType" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Build Type (مثلاً user)" />
+            <EditText android:id="@+id/etCdBuildTags" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Build Tags (مثلاً release-keys)" />
+            <EditText android:id="@+id/etCdBootloader" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Build Bootloader" />
+        </LinearLayout>
+
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

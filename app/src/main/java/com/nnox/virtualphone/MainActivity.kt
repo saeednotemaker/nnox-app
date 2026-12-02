@@ -165,6 +165,19 @@ class MainActivity : AppCompatActivity() {
         val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_create_profile, null)
         val etName = dialogView.findViewById<EditText>(R.id.etProfileName)
         val spDevice = dialogView.findViewById<Spinner>(R.id.spinnerDevice)
+        val layoutCustomDevice = dialogView.findViewById<View?>(R.id.layoutCustomDevice)
+        val etCdModel = dialogView.findViewById<EditText?>(R.id.etCdModel)
+        val etCdBrand = dialogView.findViewById<EditText?>(R.id.etCdBrand)
+        val etCdManufacturer = dialogView.findViewById<EditText?>(R.id.etCdManufacturer)
+        val etCdDevice = dialogView.findViewById<EditText?>(R.id.etCdDevice)
+        val etCdProduct = dialogView.findViewById<EditText?>(R.id.etCdProduct)
+        val etCdFingerprint = dialogView.findViewById<EditText?>(R.id.etCdFingerprint)
+        val etCdSoc = dialogView.findViewById<EditText?>(R.id.etCdSoc)
+        val etCdSocManufacturer = dialogView.findViewById<EditText?>(R.id.etCdSocManufacturer)
+        val etCdBuildId = dialogView.findViewById<EditText?>(R.id.etCdBuildId)
+        val etCdBuildType = dialogView.findViewById<EditText?>(R.id.etCdBuildType)
+        val etCdBuildTags = dialogView.findViewById<EditText?>(R.id.etCdBuildTags)
+        val etCdBootloader = dialogView.findViewById<EditText?>(R.id.etCdBootloader)
         val spRegion = dialogView.findViewById<Spinner>(R.id.spinnerRegion)
         val layoutCustomRegion = dialogView.findViewById<View?>(R.id.layoutCustomRegion)
         val etCustomCountry = dialogView.findViewById<EditText?>(R.id.etCustomCountry)
@@ -182,6 +195,13 @@ class MainActivity : AppCompatActivity() {
 
         val deviceLabels = PresetCatalog.deviceTemplates.map { "${it.brand} ${it.model} (Android ${it.androidVersion})" }
         spDevice.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, deviceLabels)
+        spDevice.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val selectedTpl = PresetCatalog.deviceTemplates[position]
+                layoutCustomDevice?.visibility = if (selectedTpl.id == "custom_device") View.VISIBLE else View.GONE
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
 
         val regionLabels = PresetCatalog.regionPresets.map { "${it.title} • ${it.carrierName}" }
         spRegion.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, regionLabels)
@@ -202,7 +222,25 @@ class MainActivity : AppCompatActivity() {
             .setTitle("New Virtual Mobile Session")
             .setView(dialogView)
             .setPositiveButton("Create") { _, _ ->
-                val tpl = PresetCatalog.deviceTemplates[spDevice.selectedItemPosition]
+                val baseTpl = PresetCatalog.deviceTemplates[spDevice.selectedItemPosition]
+                val tpl = if (baseTpl.id == "custom_device") {
+                    baseTpl.copy(
+                        brand = etCdBrand?.text?.toString()?.trim().orEmpty().ifEmpty { baseTpl.brand },
+                        manufacturer = etCdManufacturer?.text?.toString()?.trim().orEmpty().ifEmpty { baseTpl.manufacturer },
+                        model = etCdModel?.text?.toString()?.trim().orEmpty().ifEmpty { baseTpl.model },
+                        device = etCdDevice?.text?.toString()?.trim().orEmpty().ifEmpty { baseTpl.device },
+                        product = etCdProduct?.text?.toString()?.trim().orEmpty().ifEmpty { baseTpl.product },
+                        socModel = etCdSoc?.text?.toString()?.trim().orEmpty().ifEmpty { baseTpl.socModel },
+                        fingerprint = etCdFingerprint?.text?.toString()?.trim().orEmpty().ifEmpty { baseTpl.fingerprint },
+                        socManufacturer = etCdSocManufacturer?.text?.toString()?.trim().orEmpty(),
+                        buildId = etCdBuildId?.text?.toString()?.trim().orEmpty().ifEmpty { baseTpl.buildId },
+                        buildType = etCdBuildType?.text?.toString()?.trim().orEmpty().ifEmpty { baseTpl.buildType },
+                        buildTags = etCdBuildTags?.text?.toString()?.trim().orEmpty().ifEmpty { baseTpl.buildTags },
+                        buildBootloader = etCdBootloader?.text?.toString()?.trim().orEmpty().ifEmpty { baseTpl.buildBootloader }
+                    )
+                } else {
+                    baseTpl
+                }
                 val baseReg = PresetCatalog.regionPresets[spRegion.selectedItemPosition]
                 val finalReg = if (baseReg.id == "custom_region") {
                     RegionCarrierPreset(
@@ -212,7 +250,8 @@ class MainActivity : AppCompatActivity() {
                         localeTag = etCustomLocale?.text?.toString()?.trim().orEmpty().ifEmpty { baseReg.localeTag },
                         carrierName = etCustomCarrier?.text?.toString()?.trim().orEmpty().ifEmpty { baseReg.carrierName },
                         mccMnc = etCustomMccMnc?.text?.toString()?.trim().orEmpty().ifEmpty { baseReg.mccMnc },
-                        wifiSsid = baseReg.wifiSsid
+                        wifiSsid = baseReg.wifiSsid,
+                        isoCountry = etCustomCountry?.text?.toString()?.trim().orEmpty().lowercase().ifEmpty { baseReg.isoCountry }
                     )
                 } else {
                     baseReg

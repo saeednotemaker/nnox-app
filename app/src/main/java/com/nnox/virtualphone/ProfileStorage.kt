@@ -87,11 +87,30 @@ class ProfileStorage(private val context: Context) {
         File(internalDir, "profile.json").writeText(jsonObj.toString(2), Charsets.UTF_8)
     }
 
-    /** Writes the profile where the engine (virtual app process) reads it at app start. */
+    /**
+     * Writes the profile where the engine (virtual app process) reads it at app start.
+     * When the identifier mode is RANDOM, a fresh set of identifiers is generated on every
+     * publish (i.e. every launch) so the target app sees a new value each time, matching the
+     * "Random Per Launch" label in the UI. FIXED/RESTRICTED profile values are left untouched;
+     * this fresh copy is not written back to the stored profile.json, so the saved profile
+     * keeps its original values.
+     */
     fun publishProfileForEngine(userId: Int, profile: VirtualPhoneProfile) {
         runCatching {
+            val toPublish = if (profile.androidIdBehavior == AndroidIdBehavior.RANDOM) {
+                profile.copy(
+                    androidId = PresetCatalog.randomHex(16),
+                    advertisingId = java.util.UUID.randomUUID().toString(),
+                    gsfId = PresetCatalog.randomHex(16),
+                    firebaseFid = java.util.UUID.randomUUID().toString(),
+                    bootId = java.util.UUID.randomUUID().toString(),
+                    wifiMac = PresetCatalog.randomMac()
+                )
+            } else {
+                profile
+            }
             val dir = File(context.filesDir, "nnox_active").apply { mkdirs() }
-            File(dir, "user_$userId.json").writeText(profile.toJson().toString(), Charsets.UTF_8)
+            File(dir, "user_$userId.json").writeText(toPublish.toJson().toString(), Charsets.UTF_8)
         }
     }
 
