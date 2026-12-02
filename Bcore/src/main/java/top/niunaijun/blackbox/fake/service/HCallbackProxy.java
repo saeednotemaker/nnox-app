@@ -107,10 +107,31 @@ public class HCallbackProxy implements IInjectHook, Handler.Callback {
     }
 
     private Object getLaunchActivityItem(Object clientTransaction) {
-        List<Object> mActivityCallbacks = BRClientTransaction.get(clientTransaction).mActivityCallbacks();
+        String launchName = BRLaunchActivityItem.getRealClass().getName();
+        // Lifecycle-only transactions have no callbacks list (null), so never iterate it blindly.
+        Object found = findItem(BRClientTransaction.get(clientTransaction).mActivityCallbacks(), launchName);
+        if (found != null) {
+            return found;
+        }
+        // Newer Android versions keep all items in mTransactionItems instead.
+        try {
+            java.lang.reflect.Field field = clientTransaction.getClass().getDeclaredField("mTransactionItems");
+            field.setAccessible(true);
+            Object items = field.get(clientTransaction);
+            if (items instanceof List) {
+                found = findItem((List<Object>) items, launchName);
+            }
+        } catch (Throwable ignored) {
+        }
+        return found;
+    }
 
-        for (Object obj : mActivityCallbacks) {
-            if (BRLaunchActivityItem.getRealClass().getName().equals(obj.getClass().getCanonicalName())) {
+    private static Object findItem(List<Object> list, String className) {
+        if (list == null) {
+            return null;
+        }
+        for (Object obj : list) {
+            if (obj != null && className.equals(obj.getClass().getName())) {
                 return obj;
             }
         }

@@ -19,11 +19,15 @@ object NnoxCrashLogger {
     private const val LOG_FILE_NAME = "nnox_full_capture.log"
     private const val MAX_BUFFER_CHARS = 500_000
     private const val MAX_UI_CHARS = 60_000
+    private const val STREAM_CUR = "logcat_stream.log"
+    private const val STREAM_PREV = "logcat_stream_prev.log"
+    private const val STREAM_ROTATE_BYTES = 1_000_000L
 
     private val lock = Any()
     private var appContext: Context? = null
     private var previousHandler: Thread.UncaughtExceptionHandler? = null
     private var installed = false
+    private var streamStarted = false
 
     fun install(context: Context) {
         synchronized(lock) {
@@ -35,6 +39,7 @@ object NnoxCrashLogger {
                 ensureLogFile()
                 recordEvent("INFO", "NnoxCrashLogger installed | SDK=${Build.VERSION.SDK_INT} | ABIs=${Build.SUPPORTED_ABIS.joinToString()}")
             }
+            runCatching { startLogcatStream() }
 
             val prev = Thread.getDefaultUncaughtExceptionHandler()
             previousHandler = prev
@@ -87,10 +92,72 @@ object NnoxCrashLogger {
         "Access denied finding property|perfctl|NativeTurboSched|ComputilityLevel|pwIris|Davey"
     )
 
+    // Android only lets an app read its own log lines from the moment its process started,
+    // so a plain `logcat -d` loses everything if the app restarts. Instead we stream
+    // warnings+errors into a file continuously, and keep the previous run's file too.
+    private fun startLogcatStream() {
+        val ctx = appContext ?: return
+        if (streamStarted) return
+        streamStarted = true
+        Thread({
+            runCatching {
+                val dir = File(ctx.filesDir, "nnox_logs").apply { mkdirs() }
+                val cur = File(dir, STREAM_CUR)
+                val prev = File(dir, STREAM_PREV)
+                if (cur.exists() && cur.length() > 0) {
+                    prev.delete()
+                    cur.renameTo(prev)
+                }
+                val proc = Runtime.getRuntime().exec(arrayOf("logcat", "-v", "threadtime", "*:W"))
+                val reader = BufferedReader(InputStreamReader(proc.inputStream))
+                var writer = cur.bufferedWriter(Charsets.UTF_8)
+                var written = 0L
+                var line: String?
+                while (reader.readLine().also { line = it } != null) {
+                    val l = line!!
+                    writer.write(l)
+                    writer.newLine()
+                    writer.flush()
+                    written += l.length + 1
+                    if (written > STREAM_ROTATE_BYTES) {
+                        writer.close()
+                        prev.delete()
+                        cur.renameTo(prev)
+                        writer = cur.bufferedWriter(Charsets.UTF_8)
+                        written = 0L
+                    }
+                }
+                writer.close()
+            }
+        }, "nnox-logcat-stream").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private val KEEP = Regex(
+        "FATAL EXCEPTION|AndroidRuntime|Caused by|SecurityException|UnsatisfiedLinkError|" +
+        "Fatal signal|SIGSEGV|SIGABRT|backtrace|Process:|ACRA"
+    )
+
     fun captureProcessLogcat(): String {
+        val fromFiles = runCatching {
+            val dir = File(appContext!!.filesDir, "nnox_logs")
+            val lines = ArrayList<String>()
+            listOf(STREAM_PREV, STREAM_CUR).forEach { name ->
+                val f = File(dir, name)
+                if (f.exists()) f.forEachLine { lines.add(it) }
+            }
+            lines.filter { KEEP.containsMatchIn(it) || !NOISE.containsMatchIn(it) }.takeLast(800)
+        }.getOrNull()
+        if (fromFiles != null && fromFiles.isNotEmpty()) {
+            return fromFiles.joinToString("\n")
+        }
+        return captureLiveLogcat()
+    }
+
+    private fun captureLiveLogcat(): String {
         return runCatching {
-            // All processes of this app (:black engine, :p0.. proxy processes), warnings and above,
-            // system-UI noise removed, only the most recent lines kept.
             val proc = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-v", "threadtime", "*:W"))
             val reader = BufferedReader(InputStreamReader(proc.inputStream))
             val last = java.util.ArrayDeque<String>()
@@ -122,7 +189,7 @@ object NnoxCrashLogger {
                 appendLine("--- RECORDED EVENTS & CRASHES ---")
                 appendLine(stored.ifEmpty { "[Empty]" })
                 appendLine()
-                appendLine("--- APP LOGCAT (ALL APP PROCESSES, W/E, FILTERED, LAST 400 LINES) ---")
+                appendLine("--- APP LOGCAT (ALL APP PROCESSES, W/E, FILTERED, LAST 800 LINES, INCLUDES PREVIOUS RUN) ---")
                 appendLine(liveLogcat)
             }
         }
