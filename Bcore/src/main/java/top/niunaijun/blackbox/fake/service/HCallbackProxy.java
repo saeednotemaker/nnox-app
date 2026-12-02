@@ -205,10 +205,23 @@ public class HCallbackProxy implements IInjectHook, Handler.Callback {
             if (BuildCompat.isS()) {
                 Object record = BRActivityThread.get(BlackBoxCore.mainThread()).getLaunchingActivity(token);
                 android.util.Log.i(TAG, "launchingActivity recordNull=" + (record == null));
-                ActivityThreadActivityClientRecordContext clientRecordContext = BRActivityThreadActivityClientRecord.get(record);
-                clientRecordContext._set_intent(stubRecord.mTarget);
-                clientRecordContext._set_activityInfo(activityInfo);
-                clientRecordContext._set_packageInfo(BActivityThread.currentActivityThread().getPackageInfo());
+                if (record != null) {
+                    ActivityThreadActivityClientRecordContext clientRecordContext = BRActivityThreadActivityClientRecord.get(record);
+                    clientRecordContext._set_intent(stubRecord.mTarget);
+                    clientRecordContext._set_activityInfo(activityInfo);
+                    clientRecordContext._set_packageInfo(BActivityThread.currentActivityThread().getPackageInfo());
+                } else {
+                    // Android 14+/16: the ActivityClientRecord is not created yet at this point,
+                    // it is built later from the LaunchActivityItem fields. Patch the item instead.
+                    try {
+                        LaunchActivityItemContext launchActivityItemContext = BRLaunchActivityItem.get(r);
+                        launchActivityItemContext._set_mIntent(stubRecord.mTarget);
+                        launchActivityItemContext._set_mInfo(activityInfo);
+                        android.util.Log.i(TAG, "patched LaunchActivityItem directly -> " + stubRecord.mTarget);
+                    } catch (Throwable t) {
+                        android.util.Log.i(TAG, "patching LaunchActivityItem failed: " + t);
+                    }
+                }
 
                 checkActivityClient();
             } else if (BuildCompat.isPie()) {
