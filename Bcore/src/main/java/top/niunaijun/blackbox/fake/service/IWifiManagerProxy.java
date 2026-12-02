@@ -54,9 +54,13 @@ public class IWifiManagerProxy extends BinderInvocationStub {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             WifiInfo wifiInfo = (WifiInfo) method.invoke(who, args);
-            BRWifiInfo.get(wifiInfo)._set_mBSSID("ac:62:5a:82:65:c4");
-            BRWifiInfo.get(wifiInfo)._set_mMacAddress("ac:62:5a:82:65:c4");
-            BRWifiInfo.get(wifiInfo)._set_mWifiSsid(BRWifiSsid.get().createFromAsciiEncoded("BlackBox_Wifi"));
+            String mac = top.niunaijun.blackbox.app.NnoxDeviceSpoof.wifiMacOverride();
+            String ssid = top.niunaijun.blackbox.app.NnoxDeviceSpoof.wifiSsidOverride();
+            if (mac == null) mac = "ac:62:5a:82:65:c4";
+            if (ssid == null) ssid = "BlackBox_Wifi";
+            BRWifiInfo.get(wifiInfo)._set_mBSSID(mac);
+            BRWifiInfo.get(wifiInfo)._set_mMacAddress(mac);
+            BRWifiInfo.get(wifiInfo)._set_mWifiSsid(BRWifiSsid.get().createFromAsciiEncoded(ssid));
             return wifiInfo;
         }
 

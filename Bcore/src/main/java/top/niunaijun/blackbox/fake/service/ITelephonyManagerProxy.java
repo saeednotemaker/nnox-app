@@ -55,6 +55,7 @@ public class ITelephonyManagerProxy extends BinderInvocationStub {
     public static class GetDeviceId extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (top.niunaijun.blackbox.app.NnoxDeviceSpoof.telActive("imei")) return top.niunaijun.blackbox.app.NnoxDeviceSpoof.telValue("imei");
 //                MethodParameterUtils.replaceFirstAppPkg(args);
 //                return method.invoke(who, args);
             return Md5Utils.md5(BlackBoxCore.getHostPkg());
@@ -65,6 +66,7 @@ public class ITelephonyManagerProxy extends BinderInvocationStub {
     public static class getImeiForSlot extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (top.niunaijun.blackbox.app.NnoxDeviceSpoof.telActive("imei")) return top.niunaijun.blackbox.app.NnoxDeviceSpoof.telValue("imei");
 //                MethodParameterUtils.replaceFirstAppPkg(args);
 //                return method.invoke(who, args);
             return Md5Utils.md5(BlackBoxCore.getHostPkg());
@@ -75,6 +77,7 @@ public class ITelephonyManagerProxy extends BinderInvocationStub {
     public static class GetMeidForSlot extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (top.niunaijun.blackbox.app.NnoxDeviceSpoof.telActive("meid")) return top.niunaijun.blackbox.app.NnoxDeviceSpoof.telValue("meid");
 //                MethodParameterUtils.replaceFirstAppPkg(args);
 //                return method.invoke(who, args);
             return Md5Utils.md5(BlackBoxCore.getHostPkg());
@@ -94,6 +97,7 @@ public class ITelephonyManagerProxy extends BinderInvocationStub {
     public static class getLine1NumberForDisplay extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (top.niunaijun.blackbox.app.NnoxDeviceSpoof.telActive("phone_number")) return top.niunaijun.blackbox.app.NnoxDeviceSpoof.telValue("phone_number");
             return null;
         }
     }
@@ -102,6 +106,7 @@ public class ITelephonyManagerProxy extends BinderInvocationStub {
     public static class GetSubscriberId extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (top.niunaijun.blackbox.app.NnoxDeviceSpoof.telActive("subscriber_id")) return top.niunaijun.blackbox.app.NnoxDeviceSpoof.telValue("subscriber_id");
             return Md5Utils.md5(BlackBoxCore.getHostPkg());
         }
     }
@@ -110,6 +115,7 @@ public class ITelephonyManagerProxy extends BinderInvocationStub {
     public static class GetDeviceIdWithFeature extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (top.niunaijun.blackbox.app.NnoxDeviceSpoof.telActive("imei")) return top.niunaijun.blackbox.app.NnoxDeviceSpoof.telValue("imei");
             return Md5Utils.md5(BlackBoxCore.getHostPkg());
         }
     }
@@ -177,6 +183,31 @@ public class ITelephonyManagerProxy extends BinderInvocationStub {
                 List<BCell> cell = BLocationManager.get().getNeighboringCell(BActivityThread.getUserId(), BActivityThread.getAppPackageName());
                 // TODO Transfer BCell to CdmaCellLocation/GsmCellLocation
                 return null;
+            }
+            return method.invoke(who, args);
+        }
+    }
+
+    @ProxyMethod("getSubscriptionCarrierId")
+    public static class GetSubscriptionCarrierId extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (top.niunaijun.blackbox.app.NnoxDeviceSpoof.telActive("sim_carrier_id")) {
+                String v = top.niunaijun.blackbox.app.NnoxDeviceSpoof.telValue("sim_carrier_id");
+                if (v == null) return -1; // TelephonyManager.UNKNOWN_CARRIER_ID
+                try { return Integer.parseInt(v.trim()); } catch (NumberFormatException e) { return -1; }
+            }
+            return method.invoke(who, args);
+        }
+    }
+
+    @ProxyMethod("getNetworkCountryIsoForPhone")
+    public static class GetNetworkCountryIsoForPhone extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (top.niunaijun.blackbox.app.NnoxDeviceSpoof.telActive("network_country_iso")) {
+                String v = top.niunaijun.blackbox.app.NnoxDeviceSpoof.telValue("network_country_iso");
+                return v == null ? "" : v;
             }
             return method.invoke(who, args);
         }

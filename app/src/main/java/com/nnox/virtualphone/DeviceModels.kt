@@ -15,6 +15,22 @@ enum class AndroidIdBehavior(val label: String) {
     RESTRICTED("Restricted (blocked)")
 }
 
+/** Telephony identity fields; each one has its own mode (Fixed / Random Per Launch / Restricted). */
+enum class TelephonyField(val key: String, val label: String) {
+    IMEI("imei", "IMEI"),
+    MEID("meid", "MEID"),
+    SUBSCRIBER_ID("subscriber_id", "Subscriber ID"),
+    ICCID("iccid", "ICCID"),
+    PHONE_NUMBER("phone_number", "Phone Number"),
+    SIM_OPERATOR("sim_operator", "SIM Operator (MCC+MNC)"),
+    SIM_OPERATOR_NAME("sim_operator_name", "SIM Operator Name"),
+    SIM_CARRIER_ID("sim_carrier_id", "SIM Carrier ID"),
+    NETWORK_OPERATOR("network_operator", "Network Operator (MCC+MNC)"),
+    NETWORK_OPERATOR_NAME("network_operator_name", "Network Operator Name"),
+    SIM_COUNTRY_ISO("sim_country_iso", "SIM Country ISO"),
+    NETWORK_COUNTRY_ISO("network_country_iso", "Network Country ISO")
+}
+
 data class DeviceTemplate(
     val id: String,
     val brand: String,
@@ -73,9 +89,30 @@ data class VirtualPhoneProfile(
     var isolateAccounts: Boolean,
     var isolateAppStores: Boolean,
     var isolateKeystoreSoftware: Boolean,
-    val installedPackages: MutableList<String> = mutableListOf()
+    val installedPackages: MutableList<String> = mutableListOf(),
+    // Telephony Identity: per-field mode + stored value. Default mode is FIXED (faked, stable).
+    val telephonyModes: MutableMap<String, AndroidIdBehavior> = mutableMapOf(),
+    val telephonyValues: MutableMap<String, String> = mutableMapOf(),
+    // true = generated values stay consistent with the region/carrier and the device model.
+    var telephonyCoherent: Boolean = true
 ) {
+    fun telephonyMode(f: TelephonyField): AndroidIdBehavior = telephonyModes[f.key] ?: AndroidIdBehavior.FIXED
+
+    fun setAllTelephonyModes(mode: AndroidIdBehavior) {
+        TelephonyField.entries.forEach { telephonyModes[it.key] = mode }
+    }
+
+    /** (Re)generates the stored value of every field (or only those in [onlyMode] when given). */
+    fun generateTelephony(onlyMode: AndroidIdBehavior? = null, rnd: Random = Random.Default) {
+        TelephonyField.entries.forEach { f ->
+            if (onlyMode == null || telephonyMode(f) == onlyMode) {
+                telephonyValues[f.key] = TelephonyGen.generate(f, this, rnd)
+            }
+        }
+    }
+
     fun randomizeIdentifiers() {
+        generateTelephony()
         androidId = PresetCatalog.randomHex(16)
         advertisingId = UUID.randomUUID().toString()
         gsfId = PresetCatalog.randomHex(16)
@@ -142,6 +179,15 @@ data class VirtualPhoneProfile(
             put("isolateAppStores", isolateAppStores)
             put("isolateKeystoreSoftware", isolateKeystoreSoftware)
             put("installedPackages", JSONArray(installedPackages))
+            put("telephonyCoherent", telephonyCoherent)
+            put("telephony", JSONObject().apply {
+                TelephonyField.entries.forEach { f ->
+                    put(f.key, JSONObject().apply {
+                        put("mode", telephonyMode(f).name)
+                        put("value", telephonyValues[f.key] ?: "")
+                    })
+                }
+            })
         }
     }
 
@@ -184,7 +230,7 @@ data class VirtualPhoneProfile(
                 }
             }
 
-            return VirtualPhoneProfile(
+            val profile = VirtualPhoneProfile(
                 profileId = obj.optString("profileId", PresetCatalog.randomNumericId(4)),
                 profileName = obj.optString("profileName", matchedTpl.model),
                 createdAtMillis = obj.optLong("createdAtMillis", System.currentTimeMillis()),
@@ -210,8 +256,106 @@ data class VirtualPhoneProfile(
                 isolateAccounts = obj.optBoolean("isolateAccounts", true),
                 isolateAppStores = obj.optBoolean("isolateAppStores", true),
                 isolateKeystoreSoftware = obj.optBoolean("isolateKeystoreSoftware", true),
-                installedPackages = pkgs
+                installedPackages = pkgs,
+                telephonyCoherent = obj.optBoolean("telephonyCoherent", true)
             )
+
+            val tel = obj.optJSONObject("telephony")
+            // Legacy profiles (no telephony block) get stable values seeded from the profile id,
+            // so they stay the same every time the profile is loaded.
+            val seeded = Random(profile.profileId.hashCode().toLong())
+            TelephonyField.entries.forEach { f ->
+                val e = tel?.optJSONObject(f.key)
+                val mode = when (e?.optString("mode")) {
+                    AndroidIdBehavior.RANDOM.name -> AndroidIdBehavior.RANDOM
+                    AndroidIdBehavior.RESTRICTED.name -> AndroidIdBehavior.RESTRICTED
+                    else -> AndroidIdBehavior.FIXED
+                }
+                profile.telephonyModes[f.key] = mode
+                val v = e?.optString("value").orEmpty()
+                profile.telephonyValues[f.key] =
+                    if (v.isNotEmpty()) v else TelephonyGen.generate(f, profile, seeded)
+            }
+            return profile
+        }
+    }
+}
+
+/**
+ * Generates telephony identifiers. With [VirtualPhoneProfile.telephonyCoherent] the values follow the
+ * profile's region/carrier and device model (same MCC+MNC in IMSI and operator, country code in
+ * ICCID/phone number, IMEI type-allocation prefix derived from the model). Without it every field is
+ * generated independently. Values are synthetic: they are well-formed (Luhn check digits) but are
+ * not registered numbers.
+ */
+object TelephonyGen {
+    private val callingCodes = mapOf(
+        "kr" to "82", "jp" to "81", "de" to "49", "gb" to "44", "us" to "1", "ca" to "1",
+        "ir" to "98", "fr" to "33", "it" to "39", "es" to "34", "au" to "61", "in" to "91",
+        "cn" to "86", "ru" to "7", "tr" to "90", "br" to "55", "ae" to "971", "sa" to "966",
+        "nl" to "31", "se" to "46", "sg" to "65", "hk" to "852", "tw" to "886", "th" to "66",
+        "id" to "62", "mx" to "52", "pl" to "48", "ua" to "380"
+    )
+
+    private fun digits(rnd: Random, n: Int, firstNonZero: Boolean = false): String =
+        buildString(n) { repeat(n) { i -> append(if (i == 0 && firstNonZero) rnd.nextInt(1, 10) else rnd.nextInt(0, 10)) } }
+
+    /** Luhn check digit for a numeric body (used by IMEI and ICCID). */
+    fun luhnDigit(body: String): Char {
+        var sum = 0
+        var dbl = true
+        for (i in body.length - 1 downTo 0) {
+            var d = body[i] - '0'
+            if (dbl) { d *= 2; if (d > 9) d -= 9 }
+            sum += d
+            dbl = !dbl
+        }
+        return '0' + ((10 - sum % 10) % 10)
+    }
+
+    private fun randomPreset(rnd: Random): RegionCarrierPreset {
+        val pool = PresetCatalog.regionPresets.filter { it.id != "custom_region" }
+        return pool[rnd.nextInt(pool.size)]
+    }
+
+    private fun callingCode(iso: String): String = callingCodes[iso.lowercase()] ?: "1"
+
+    private fun nationalNumber(iso: String, rnd: Random): String = when (iso.lowercase()) {
+        "kr" -> "10" + digits(rnd, 8)
+        "jp" -> "90" + digits(rnd, 8)
+        "de" -> "151" + digits(rnd, 8)
+        "gb" -> "7" + digits(rnd, 9)
+        "ir" -> "9" + digits(rnd, 9)
+        "us", "ca" -> digits(rnd, 3, firstNonZero = true).let { a -> (if (a[0] == '1') "2" + a.substring(1) else a) } + digits(rnd, 7, firstNonZero = true)
+        else -> digits(rnd, 9, firstNonZero = true)
+    }
+
+    fun generate(f: TelephonyField, p: VirtualPhoneProfile, rnd: Random): String {
+        val coh = p.telephonyCoherent
+        val iso = if (coh) p.regionIsoCountry else callingCodes.keys.random(rnd)
+        val mccMnc = if (coh) p.mccMnc else randomPreset(rnd).mccMnc
+        return when (f) {
+            TelephonyField.IMEI -> {
+                val tac = if (coh) "35" + digits(Random(p.template.model.hashCode().toLong()), 6)
+                          else "35" + digits(rnd, 6)
+                val body = tac + digits(rnd, 6)
+                body + luhnDigit(body)
+            }
+            TelephonyField.MEID -> "A0" + buildString { repeat(12) { append("0123456789ABCDEF"[rnd.nextInt(16)]) } }
+            TelephonyField.SUBSCRIBER_ID -> mccMnc + digits(rnd, 15 - mccMnc.length)
+            TelephonyField.ICCID -> {
+                val issuer = mccMnc.takeLast(2)
+                val head = "89" + callingCode(iso) + issuer
+                val body = head + digits(rnd, (19 - head.length).coerceAtLeast(0))
+                body.take(19) + luhnDigit(body.take(19))
+            }
+            TelephonyField.PHONE_NUMBER -> "+" + callingCode(iso) + nationalNumber(iso, rnd)
+            TelephonyField.SIM_OPERATOR, TelephonyField.NETWORK_OPERATOR -> mccMnc
+            TelephonyField.SIM_OPERATOR_NAME, TelephonyField.NETWORK_OPERATOR_NAME ->
+                if (coh) p.carrierName else randomPreset(rnd).carrierName
+            TelephonyField.SIM_CARRIER_ID ->
+                (if (coh) 1000 + Random(p.mccMnc.hashCode().toLong()).nextInt(2000) else 1 + rnd.nextInt(2999)).toString()
+            TelephonyField.SIM_COUNTRY_ISO, TelephonyField.NETWORK_COUNTRY_ISO -> iso.lowercase()
         }
     }
 }
@@ -332,12 +476,14 @@ object PresetCatalog {
         breakPlayServices: Boolean,
         isolateAccounts: Boolean,
         isolateAppStores: Boolean,
-        isolateKeystoreSoftware: Boolean
+        isolateKeystoreSoftware: Boolean,
+        telephonyModes: Map<String, AndroidIdBehavior> = emptyMap(),
+        telephonyCoherent: Boolean = true
     ): VirtualPhoneProfile {
         val id = randomNumericId(4)
         val name = customName?.trim().orEmpty().ifEmpty { template.model }
         val chosenAndroidId = customAndroidId?.trim().orEmpty().ifEmpty { randomHex(16) }
-        return VirtualPhoneProfile(
+        val created = VirtualPhoneProfile(
             profileId = id,
             profileName = name,
             createdAtMillis = System.currentTimeMillis(),
@@ -363,7 +509,14 @@ object PresetCatalog {
             isolateAccounts = isolateAccounts,
             isolateAppStores = isolateAppStores,
             isolateKeystoreSoftware = isolateKeystoreSoftware,
-            installedPackages = mutableListOf()
+            installedPackages = mutableListOf(),
+            telephonyCoherent = telephonyCoherent
         )
+        // Default for every telephony field is FIXED (faked, stable) unless the user chose otherwise.
+        TelephonyField.entries.forEach {
+            created.telephonyModes[it.key] = telephonyModes[it.key] ?: AndroidIdBehavior.FIXED
+        }
+        created.generateTelephony()
+        return created
     }
 }

@@ -97,7 +97,7 @@ class ProfileStorage(private val context: Context) {
      */
     fun publishProfileForEngine(userId: Int, profile: VirtualPhoneProfile) {
         runCatching {
-            val toPublish = if (profile.androidIdBehavior == AndroidIdBehavior.RANDOM) {
+            var toPublish = if (profile.androidIdBehavior == AndroidIdBehavior.RANDOM) {
                 profile.copy(
                     androidId = PresetCatalog.randomHex(16),
                     advertisingId = java.util.UUID.randomUUID().toString(),
@@ -108,6 +108,15 @@ class ProfileStorage(private val context: Context) {
                 )
             } else {
                 profile
+            }
+            // Telephony fields in "Random Per Launch" get a fresh value on every launch
+            // (coherent with region/device when the profile asks for it). Maps are copied so the
+            // stored profile keeps its own values.
+            if (TelephonyField.entries.any { toPublish.telephonyMode(it) == AndroidIdBehavior.RANDOM }) {
+                toPublish = toPublish.copy(
+                    telephonyModes = toPublish.telephonyModes.toMutableMap(),
+                    telephonyValues = toPublish.telephonyValues.toMutableMap()
+                ).also { it.generateTelephony(onlyMode = AndroidIdBehavior.RANDOM) }
             }
             val dir = File(context.filesDir, "nnox_active").apply { mkdirs() }
             File(dir, "user_$userId.json").writeText(toPublish.toJson().toString(), Charsets.UTF_8)

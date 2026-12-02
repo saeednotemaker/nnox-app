@@ -16,6 +16,7 @@ import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
@@ -187,6 +188,9 @@ class MainActivity : AppCompatActivity() {
         val etCustomMccMnc = dialogView.findViewById<EditText?>(R.id.etCustomMccMnc)
         val spAndroidIdBehavior = dialogView.findViewById<Spinner>(R.id.spinnerIdBehavior)
         val etCustomAndroidId = dialogView.findViewById<EditText?>(R.id.etCustomAndroidId)
+        val cbTelCoherent = dialogView.findViewById<CheckBox>(R.id.cbTelCoherent)
+        val spTelAll = dialogView.findViewById<Spinner>(R.id.spinnerTelAll)
+        val btnTelCustomize = dialogView.findViewById<Button>(R.id.btnTelCustomize)
         val cbBlockLocation = dialogView.findViewById<CheckBox>(R.id.cbBlockLocation)
         val cbBreakGms = dialogView.findViewById<CheckBox>(R.id.cbBreakGms)
         val cbIsolateAccounts = dialogView.findViewById<CheckBox>(R.id.cbIsolateAccounts)
@@ -217,6 +221,49 @@ class MainActivity : AppCompatActivity() {
 
         val behaviorLabels = AndroidIdBehavior.entries.map { it.label }
         spAndroidIdBehavior.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, behaviorLabels)
+
+        // Telephony Identity: every field starts as FIXED (faked). The top spinner sets all fields
+        // at once; "Customize each field" lets each one have its own mode.
+        val telModes = TelephonyField.entries.associate { it.key to AndroidIdBehavior.FIXED }.toMutableMap()
+        val telAllLabels = AndroidIdBehavior.entries.map { it.label } + "Custom (per field)"
+        spTelAll.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, telAllLabels)
+        spTelAll.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (position < AndroidIdBehavior.entries.size) {
+                    val mode = AndroidIdBehavior.entries[position]
+                    TelephonyField.entries.forEach { telModes[it.key] = mode }
+                }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+        btnTelCustomize.setOnClickListener {
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(32, 16, 32, 16)
+            }
+            val modeLabels = AndroidIdBehavior.entries.map { it.label }
+            val pickers = TelephonyField.entries.map { f ->
+                box.addView(TextView(this).apply { text = f.label; textSize = 12f })
+                val sp = Spinner(this)
+                sp.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, modeLabels)
+                sp.setSelection(AndroidIdBehavior.entries.indexOf(telModes[f.key] ?: AndroidIdBehavior.FIXED))
+                box.addView(sp)
+                f to sp
+            }
+            AlertDialog.Builder(this)
+                .setTitle("Telephony Identity")
+                .setView(ScrollView(this).apply { addView(box) })
+                .setPositiveButton("OK") { _, _ ->
+                    pickers.forEach { (f, sp) -> telModes[f.key] = AndroidIdBehavior.entries[sp.selectedItemPosition] }
+                    val uniform = telModes.values.toSet()
+                    spTelAll.setSelection(
+                        if (uniform.size == 1) AndroidIdBehavior.entries.indexOf(uniform.first())
+                        else AndroidIdBehavior.entries.size
+                    )
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
 
         AlertDialog.Builder(this)
             .setTitle("New Virtual Mobile Session")
@@ -267,7 +314,9 @@ class MainActivity : AppCompatActivity() {
                     breakPlayServices = cbBreakGms.isChecked,
                     isolateAccounts = cbIsolateAccounts.isChecked,
                     isolateAppStores = cbIsolateStores.isChecked,
-                    isolateKeystoreSoftware = cbIsolateKeystore.isChecked
+                    isolateKeystoreSoftware = cbIsolateKeystore.isChecked,
+                    telephonyModes = telModes,
+                    telephonyCoherent = cbTelCoherent.isChecked
                 )
                 storage.saveProfile(created)
                 reloadProfiles()

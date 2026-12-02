@@ -130,6 +130,38 @@
             android:hint="مقدار دستی 16 کاراکتری Android ID"
             android:visibility="gone" />
 
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="Telephony Identity (IMEI، سیم‌کارت، اپراتور)"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <CheckBox
+            android:id="@+id/cbTelCoherent"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:checked="true"
+            android:text="هماهنگ با ریجن و دستگاه (Match region &amp; device)" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="حالت همه فیلدها (پیش‌فرض Fixed)"
+            android:textSize="11sp" />
+
+        <Spinner
+            android:id="@+id/spinnerTelAll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <Button
+            android:id="@+id/btnTelCustomize"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Customize each field…" />
+
         <CheckBox
             android:id="@+id/cbBlockLocation"
             android:layout_width="match_parent"

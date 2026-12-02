@@ -127,6 +127,16 @@ class SessionDetailActivity : AppCompatActivity() {
             appendLine("• GSF ID: ${p.gsfId}")
             appendLine("• Fake Google Account: ${p.fakeGoogleEmail}")
             appendLine("• Wi-Fi: ${p.wifiSsid} (${p.wifiMac})")
+            appendLine("• Telephony (match region/device: ${p.telephonyCoherent}):")
+            TelephonyField.entries.forEach { f ->
+                val mode = p.telephonyMode(f)
+                val shown = when (mode) {
+                    AndroidIdBehavior.RESTRICTED -> "-"
+                    AndroidIdBehavior.RANDOM -> "(new each launch)"
+                    else -> p.telephonyValues[f.key].orEmpty()
+                }
+                appendLine("   ${f.label} [${mode.label}]: $shown")
+            }
             appendLine("• Location: ${if (p.blockLocation) "BLOCKED / OFF" else "ALLOWED"} | GMS Break: ${p.breakPlayServices}")
             append("• Isolation: Accounts=${p.isolateAccounts}, AppStores=${p.isolateAppStores}, Keystore=${p.isolateKeystoreSoftware}")
         }
