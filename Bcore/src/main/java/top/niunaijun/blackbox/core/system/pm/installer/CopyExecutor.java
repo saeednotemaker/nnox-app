@@ -46,6 +46,8 @@ public class CopyExecutor implements Executor {
                 }
                 // update baseCodePath
                 ps.pkg.baseCodePath = newFile.getAbsolutePath();
+                // Android 14+ refuses to load writable dex/apk files
+                newFile.setReadOnly();
             } catch (IOException e) {
                 e.printStackTrace();
                 return -1;
