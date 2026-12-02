@@ -108,7 +108,7 @@ object NnoxCrashLogger {
                     prev.delete()
                     cur.renameTo(prev)
                 }
-                val proc = Runtime.getRuntime().exec(arrayOf("logcat", "-v", "threadtime", "*:W"))
+                val proc = Runtime.getRuntime().exec(arrayOf("logcat", "-v", "threadtime", "*:I"))
                 val reader = BufferedReader(InputStreamReader(proc.inputStream))
                 var writer = cur.bufferedWriter(Charsets.UTF_8)
                 var written = 0L
@@ -137,7 +137,7 @@ object NnoxCrashLogger {
 
     private val KEEP = Regex(
         "FATAL EXCEPTION|AndroidRuntime|Caused by|SecurityException|UnsatisfiedLinkError|" +
-        "Fatal signal|SIGSEGV|SIGABRT|backtrace|Process:|ACRA"
+        "Fatal signal|SIGSEGV|SIGABRT|backtrace|Process:|ACRA|HCallbackStub|ProxyActivity|BActivityThread"
     )
 
     fun captureProcessLogcat(): String {
@@ -148,7 +148,7 @@ object NnoxCrashLogger {
                 val f = File(dir, name)
                 if (f.exists()) f.forEachLine { lines.add(it) }
             }
-            lines.filter { KEEP.containsMatchIn(it) || !NOISE.containsMatchIn(it) }.takeLast(800)
+            lines.filter { KEEP.containsMatchIn(it) || !NOISE.containsMatchIn(it) }.takeLast(3000)
         }.getOrNull()
         if (fromFiles != null && fromFiles.isNotEmpty()) {
             return fromFiles.joinToString("\n")
@@ -158,7 +158,7 @@ object NnoxCrashLogger {
 
     private fun captureLiveLogcat(): String {
         return runCatching {
-            val proc = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-v", "threadtime", "*:W"))
+            val proc = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-v", "threadtime", "*:I"))
             val reader = BufferedReader(InputStreamReader(proc.inputStream))
             val last = java.util.ArrayDeque<String>()
             var line: String?
