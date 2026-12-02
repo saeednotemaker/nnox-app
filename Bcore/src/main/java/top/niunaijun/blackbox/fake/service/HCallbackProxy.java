@@ -166,6 +166,14 @@ public class HCallbackProxy implements IInjectHook, Handler.Callback {
 
         ProxyActivityRecord stubRecord = ProxyActivityRecord.create(intent);
         ActivityInfo activityInfo = stubRecord.mActivityInfo;
+        try {
+            android.util.Log.i(TAG, "handleLaunchActivity: target="
+                    + (activityInfo == null ? "null" : activityInfo.packageName + "/" + activityInfo.name)
+                    + " appConfigNull=" + (BActivityThread.getAppConfig() == null)
+                    + " isInit=" + BActivityThread.currentActivityThread().isInit());
+        } catch (Throwable t) {
+            android.util.Log.i(TAG, "handleLaunchActivity log failed: " + t);
+        }
         if (activityInfo != null) {
             if (BActivityThread.getAppConfig() == null) {
                 BlackBoxCore.getBActivityManager().restartProcess(activityInfo.packageName, activityInfo.processName, stubRecord.mUserId);
@@ -196,6 +204,7 @@ public class HCallbackProxy implements IInjectHook, Handler.Callback {
 
             if (BuildCompat.isS()) {
                 Object record = BRActivityThread.get(BlackBoxCore.mainThread()).getLaunchingActivity(token);
+                android.util.Log.i(TAG, "launchingActivity recordNull=" + (record == null));
                 ActivityThreadActivityClientRecordContext clientRecordContext = BRActivityThreadActivityClientRecord.get(record);
                 clientRecordContext._set_intent(stubRecord.mTarget);
                 clientRecordContext._set_activityInfo(activityInfo);
